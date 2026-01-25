@@ -870,7 +870,7 @@
   // =========================
   const hintSet = new Set(); // stores "r,c" for hint highlight
 
-    function renderFrame(){
+        function renderFrame(){
     if (!ctx || !canvas) return;
 
     // clear
@@ -883,7 +883,7 @@
     ctx.save();
     ctx.translate(shakeX, shakeY);
 
-    // panel
+    // board panel
     drawBoardPanel();
 
     // tiles
@@ -926,38 +926,23 @@
       }
     }
 
-    // end board shake transform
-    ctx.restore();
+    ctx.restore(); // end board shake
 
     // juice on top of everything
     juiceDraw(ctx);
   }
 
+    function tick(t){
+    if (!lastT) lastT = t;
+    const dt = clamp((t - lastT) / 1000, 0, 0.05);
+    lastT = t;
 
-        // scale around center
-        const cx = px + tilePx*0.5;
-        const cy = py + tilePx*0.5;
-        ctx.translate(cx, cy);
-        ctx.scale(sc, sc);
-        ctx.translate(-cx, -cy);
+    stepAnim(dt);
+    juiceUpdate(dt);
+    renderFrame();
 
-        drawGem(cell, px, py, tilePx, al, isSel, isHint);
-        ctx.restore();
-      }
-    }
+    raf = requestAnimationFrame(tick);
   }
-
-  function tick(t){
-  if (!lastT) lastT = t;
-  const dt = clamp((t - lastT) / 1000, 0, 0.05);
-  lastT = t;
-
-  stepAnim(dt);
-  juiceUpdate(dt);   // 👈 ADD THIS
-  renderFrame();
-
-  raf = requestAnimationFrame(tick);
-}
 
   function startRAF(){
     stopRAF();
@@ -1649,7 +1634,7 @@
     await sleep(DROP_MS);
   }
 
-    async function animateClearCanvas(keys){
+      async function animateClearCanvas(keys){
     // Pop: scale up slightly then fade/shrink
     const t0 = performance.now();
 
@@ -1666,13 +1651,36 @@
 
       const px = a.x + tilePx * 0.5;
       const py = a.y + tilePx * 0.5;
-      spawnSparkBurst(px, py, 10, 1);
+      spawnSparkBurst(px, py, 12, 1);
       spawnPopRing(px, py, tilePx*0.12, tilePx*0.55, 0.16);
 
       a.tScale = 1.12;
       a.tAlpha = 0.0;
       a.tShake = Math.max(a.tShake, 1.2);
     }
+
+    // small delay then shrink
+    await sleep(Math.floor(CLEAR_MS * 0.45));
+    for (const key of keys){
+      const [r,c] = key.split(',').map(Number);
+      const cell = board[r]?.[c];
+      if (!cell) continue;
+      if (cell.special === SPECIAL.CARGO) continue;
+      const a = animMap.get(cell.id);
+      if (!a) continue;
+      a.tScale = 0.55;
+    }
+
+    // optional: bigger clear -> little screen shake
+    if (keys.size >= 7){
+      addShake(6 + keys.size * 0.2, 0.12);
+    }
+
+    // finish
+    const elapsed = performance.now() - t0;
+    const remain = Math.max(0, CLEAR_MS - elapsed);
+    await sleep(remain);
+  }
 
     // small delay then shrink
     await sleep(Math.floor(CLEAR_MS * 0.45));
