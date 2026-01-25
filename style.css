@@ -1,9 +1,8 @@
-/* style.css */
+/* style.css (fixed for iPhone Chrome “fits screen”, stable viewport, safer touch + hit-testing) */
 :root{
   --bg0:#060710;
   --bg1:#0a0d1f;
-  --panel: rgba(255,255,255,.06);
-  --panel2: rgba(255,255,255,.10);
+
   --text: rgba(255,255,255,.92);
   --muted: rgba(255,255,255,.72);
   --muted2: rgba(255,255,255,.60);
@@ -11,6 +10,7 @@
   --good: #2de3a6;
   --warn: #ffcc00;
 
+  /* JS clamps --tile so the whole board fits */
   --tile: 44px;
   --gap: 8px;
   --radius: 14px;
@@ -18,14 +18,24 @@
 
   --shadow: 0 14px 40px rgba(0,0,0,.55);
   --shadow2: 0 8px 18px rgba(0,0,0,.45);
+
   --ring: 0 0 0 2px rgba(255,255,255,.35), 0 0 0 6px rgba(130,180,255,.18), 0 0 18px rgba(150,210,255,.20);
   --hintRing: 0 0 0 2px rgba(255,255,255,.30), 0 0 0 8px rgba(255,230,120,.16), 0 0 18px rgba(255,230,120,.28);
 }
 
 *{ box-sizing:border-box; }
-html,body{
+
+html{
   height:100%;
+  -webkit-text-size-adjust: 100%;
+}
+
+body{
   margin:0;
+  height:100%;
+  /* Dynamic viewport units = much more stable on iOS Chrome when URL bar expands/collapses */
+  min-height: 100vh;
+  min-height: 100dvh;
   background:
     radial-gradient(1000px 800px at 50% -20%, rgba(120,160,255,.25), transparent 55%),
     radial-gradient(900px 900px at 10% 20%, rgba(255,80,140,.15), transparent 55%),
@@ -33,28 +43,36 @@ html,body{
     linear-gradient(180deg, var(--bg1), var(--bg0) 60%, #05050c);
   color: var(--text);
   font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji","Segoe UI Emoji";
-  overflow:hidden; /* no scroll */
-  -webkit-text-size-adjust: 100%;
+  overflow:hidden; /* absolutely no scrolling */
   touch-action: manipulation;
 }
 
+/* Full-screen app container that respects safe areas */
 .app{
-  height:100%;
+  height: 100vh;
+  height: 100dvh;
   width:100%;
   display:flex;
-  align-items:center;
+  align-items:stretch;
   justify-content:center;
-  padding: env(safe-area-inset-top) 14px env(safe-area-inset-bottom) 14px;
+  padding:
+    max(env(safe-area-inset-top), 10px)
+    12px
+    max(env(safe-area-inset-bottom), 10px)
+    12px;
 }
 
+/* Stable portrait frame */
 .frame{
   width:min(420px, 96vw);
-  height:min(860px, 96vh); /* fits iPhone Chrome */
+  height: 100%;
   display:flex;
   flex-direction:column;
   gap: 10px;
+  min-height: 0; /* critical so children can shrink instead of forcing overflow */
 }
 
+/* --- Header / Text --- */
 header{
   background: linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.05));
   border: 1px solid rgba(255,255,255,.12);
@@ -62,6 +80,7 @@ header{
   border-radius: 18px;
   padding: 12px 12px 10px;
   backdrop-filter: blur(10px);
+  min-height: 0;
 }
 
 h1{
@@ -72,6 +91,7 @@ h1{
   align-items:center;
   gap:10px;
   line-height:1.15;
+  flex-wrap:wrap;
 }
 
 .badge{
@@ -106,11 +126,13 @@ ul.rules{
 }
 ul.rules li{ margin: 4px 0; }
 
+/* --- HUD / Controls --- */
 .hud{
   display:flex;
   gap: 10px;
   align-items:stretch;
   justify-content:space-between;
+  min-height: 0;
 }
 
 .pill{
@@ -140,6 +162,7 @@ ul.rules li{ margin: 4px 0; }
   gap: 10px;
   align-items:center;
   justify-content:space-between;
+  min-height: 0;
 }
 
 button{
@@ -159,6 +182,7 @@ button{
   transition: transform .06s ease, filter .06s ease;
   flex: 1;
   min-width:0;
+  touch-action: manipulation;
 }
 button:active{ transform: translateY(1px) scale(.99); filter: brightness(1.08); }
 button.secondary{ background: linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.05)); }
@@ -176,10 +200,13 @@ button.warn{
   text-align:center;
   font-size: 12px;
   color: var(--muted2);
+  min-height: 0;
 }
 
+/* --- Board Card (fills remaining height) --- */
 .boardCard{
   flex: 1;
+  min-height: 0; /* critical: allows it to shrink to fit the viewport */
   display:flex;
   align-items:center;
   justify-content:center;
@@ -205,16 +232,19 @@ button.warn{
   opacity:.9;
 }
 
+/* Wrap is full available height; prevents scroll and supports pointer capture */
 .boardWrap{
   position:relative;
   width: 100%;
   height: 100%;
+  min-height:0;
   display:flex;
   align-items:center;
   justify-content:center;
   touch-action: none;
 }
 
+/* Board sized by CSS vars; JS sets --tile to fit boardWrap */
 .board{
   position:relative;
   width: calc(var(--tile) * 8 + var(--gap) * 7 + var(--board-pad) * 2);
@@ -231,6 +261,7 @@ button.warn{
   touch-action: none;
 }
 
+/* --- Tiles --- */
 .tile{
   width: var(--tile);
   height: var(--tile);
@@ -252,8 +283,9 @@ button.warn{
     radial-gradient(18px 18px at 30% 25%, rgba(255,255,255,.55), transparent 55%),
     radial-gradient(28px 20px at 70% 80%, rgba(0,0,0,.25), transparent 60%),
     linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,0) 55%, rgba(0,0,0,.18));
-  mix-blend-mode: overlay;
   pointer-events:none;
+  /* Avoid blend-mode cost on mobile; looks consistent + faster */
+  opacity: .95;
 }
 
 .tile::after{
@@ -290,7 +322,7 @@ button.warn{
   to{ transform: scale(.75); opacity:0; }
 }
 
-/* Specials: stripes + wrapped + bomb + cargo */
+/* Special overlay layer */
 .tile .mark{
   position:absolute;
   inset: 0;
@@ -299,6 +331,7 @@ button.warn{
   opacity: .95;
 }
 
+/* --- Specials --- */
 .tile.striped-h .mark{
   background:
     repeating-linear-gradient(90deg,
@@ -306,7 +339,6 @@ button.warn{
       rgba(255,255,255,.55) 6px,
       rgba(255,255,255,0) 6px,
       rgba(255,255,255,0) 12px);
-  mix-blend-mode: overlay;
 }
 
 .tile.striped-v .mark{
@@ -316,7 +348,6 @@ button.warn{
       rgba(255,255,255,.55) 6px,
       rgba(255,255,255,0) 6px,
       rgba(255,255,255,0) 12px);
-  mix-blend-mode: overlay;
 }
 
 .tile.wrapped .mark{
@@ -324,38 +355,38 @@ button.warn{
     radial-gradient(18px 18px at 30% 30%, rgba(255,255,255,.55), transparent 60%),
     radial-gradient(26px 26px at 70% 70%, rgba(255,255,255,.35), transparent 62%),
     radial-gradient(closest-side, rgba(255,255,255,.18), transparent 68%);
-  mix-blend-mode: screen;
 }
 
 .tile.bomb .mark{
   background:
     radial-gradient(circle at 50% 45%, rgba(255,255,255,.85) 0 10%, rgba(255,255,255,.12) 28%, transparent 58%),
     radial-gradient(circle at 50% 55%, rgba(0,0,0,.35) 0 18%, transparent 55%);
-  mix-blend-mode: screen;
 }
 
+/* Cargo objective piece */
 .tile.cargo{
   border-radius: 18px;
   box-shadow: 0 14px 26px rgba(0,0,0,.45), 0 0 18px rgba(255,230,120,.22);
 }
 .tile.cargo::before{
+  border-radius: 18px;
   background:
     radial-gradient(22px 22px at 30% 25%, rgba(255,255,255,.65), transparent 58%),
     radial-gradient(32px 24px at 70% 80%, rgba(0,0,0,.30), transparent 62%),
     linear-gradient(180deg, rgba(255,255,255,.12), rgba(255,255,255,0) 55%, rgba(0,0,0,.20));
 }
+.tile.cargo::after{ border-radius: 18px; }
 .tile.cargo .mark{
+  border-radius: 18px;
   background:
     repeating-linear-gradient(135deg,
       rgba(255,255,255,.35) 0px,
       rgba(255,255,255,.35) 8px,
       rgba(0,0,0,0) 8px,
       rgba(0,0,0,0) 16px);
-  mix-blend-mode: overlay;
-  border-radius: 18px;
 }
 
-/* Overlays */
+/* --- Overlay / Modal / Toast --- */
 .overlay{
   position:absolute;
   inset:0;
@@ -428,4 +459,13 @@ button.warn{
   padding:0;margin:-1px;
   overflow:hidden;clip:rect(0,0,0,0);
   white-space:nowrap;border:0;
+}
+
+/* --- Small-screen tuning --- */
+@media (max-height: 780px){
+  header{ padding: 10px 10px 8px; }
+  .reasoning{ font-size: 12.5px; }
+  ul.rules{ font-size: 12.5px; }
+  .pill{ padding: 9px 10px; }
+  button{ padding: 9px 10px; }
 }
