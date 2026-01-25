@@ -72,6 +72,32 @@
   const inBounds = (r,c)=> r>=0 && r<ROWS && c>=0 && c<COLS;
   const isAdjacent = (a,b)=> (Math.abs(a.r-b.r)+Math.abs(a.c-b.c))===1;
 
+  // --- Candy Crush special helpers ---
+  function isStriped(cell){ return cell.special === SPECIAL.STRIPED_H || cell.special === SPECIAL.STRIPED_V; }
+  function isWrapped(cell){ return cell.special === SPECIAL.WRAPPED; }
+  function isBomb(cell){ return cell.special === SPECIAL.BOMB; }
+  function isSpecial(cell){ return isStriped(cell) || isWrapped(cell) || isBomb(cell); }
+
+  function addRow(set, r){ for (let c=0; c<COLS; c++) set.add(`${r},${c}`); }
+  function addCol(set, c){ for (let r=0; r<ROWS; r++) set.add(`${r},${c}`); }
+  function add3x3(set, r, c){
+    for (let rr=r-1; rr<=r+1; rr++){
+      for (let cc=c-1; cc<=c+1; cc++){
+        if (inBounds(rr,cc)) set.add(`${rr},${cc}`);
+      }
+    }
+  }
+  function addWholeBoard(set){
+    for (let r=0; r<ROWS; r++){
+      for (let c=0; c<COLS; c++){
+        set.add(`${r},${c}`);
+      }
+    }
+  }
+  function randomStripedSpecial(){
+    return Math.random() < 0.5 ? SPECIAL.STRIPED_H : SPECIAL.STRIPED_V;
+  }
+
   function ensureAudio(){
     if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     if (audioCtx.state === 'suspended') audioCtx.resume().catch(()=>{});
@@ -334,8 +360,13 @@
           if (!inBounds(b.r,b.c)) continue;
 
           // disallow swaps involving cargo
-          if (board[a.r][a.c].special === SPECIAL.CARGO) continue;
-          if (board[b.r][b.c].special === SPECIAL.CARGO) continue;
+          const A = board[a.r][a.c];
+          const B = board[b.r][b.c];
+          if (A.special === SPECIAL.CARGO) continue;
+          if (B.special === SPECIAL.CARGO) continue;
+
+          // Candy Crush rule: swapping a special activates (valid move)
+          if (isSpecial(A) || isSpecial(B)) return true;
 
           swapInBoard(a,b);
           const ok = findMatches().matches.size > 0;
@@ -354,8 +385,13 @@
         const neighbors = [{r, c:c+1},{r:r+1, c},{r, c:c-1},{r:r-1, c}];
         for (const b of neighbors){
           if (!inBounds(b.r,b.c)) continue;
-          if (board[a.r][a.c].special === SPECIAL.CARGO) continue;
-          if (board[b.r][b.c].special === SPECIAL.CARGO) continue;
+          const A = board[a.r][a.c];
+          const B = board[b.r][b.c];
+          if (A.special === SPECIAL.CARGO) continue;
+          if (B.special === SPECIAL.CARGO) continue;
+
+          // Candy Crush rule: swapping a special activates (valid hint)
+          if (isSpecial(A) || isSpecial(B)) return [a,b];
 
           swapInBoard(a,b);
           const ok = findMatches().matches.size > 0;
@@ -367,10 +403,10 @@
     return null;
   }
 
+  // Adjusted: special placement always lands on the tile the player "dragged to" (swapB)
   function pickSpecialFromGroups(groups, swapA, swapB){
-    // Determine if swapped cells are part of matches and which special to create.
     const keyA = `${swapA.r},${swapA.c}`;
-    const keyB = `${swapB.r},${swapB.c}`;
+    const keyB = `${swapB.r},${swapB.c}`; // destination of the dragged tile
 
     const seen = new Map(); // key -> {h,v}
     for (const g of groups){
@@ -383,32 +419,40 @@
       }
     }
 
-    // T/L overlap -> wrapped
+    // T/L overlap -> wrapped (prefer keyB if it is an overlap)
     const overlaps = [];
     for (const [k,v] of seen.entries()){
       if (v.h && v.v) overlaps.push(k);
     }
     if (overlaps.length){
+      const vb = seen.get(keyB);
+      const va = seen.get(keyA);
       const placeKey =
-        (seen.get(keyA)?.h && seen.get(keyA)?.v) ? keyA :
-        (seen.get(keyB)?.h && seen.get(keyB)?.v) ? keyB :
+        (vb?.h && vb?.v) ? keyB :
+        (va?.h && va?.v) ? keyA :
         overlaps[0];
       const [r,c] = placeKey.split(',').map(Number);
       return {r,c,special:SPECIAL.WRAPPED};
     }
 
-    // 5+ -> bomb
+    // 5+ -> bomb (prefer keyB if it is in any match)
     const five = groups.find(g=>g.len>=5);
     if (five){
-      const placeKey = seen.has(keyA) ? keyA : (seen.has(keyB) ? keyB : `${five.cells[Math.floor(five.cells.length/2)].r},${five.cells[Math.floor(five.cells.length/2)].c}`);
+      const placeKey =
+        (seen.has(keyB) ? keyB :
+          (seen.has(keyA) ? keyA :
+            `${five.cells[Math.floor(five.cells.length/2)].r},${five.cells[Math.floor(five.cells.length/2)].c}`));
       const [r,c] = placeKey.split(',').map(Number);
       return {r,c,special:SPECIAL.BOMB};
     }
 
-    // 4 -> striped in direction
+    // 4 -> striped in direction (prefer keyB if it is in match)
     const four = groups.find(g=>g.len===4);
     if (four){
-      const placeKey = seen.has(keyA) ? keyA : (seen.has(keyB) ? keyB : `${four.cells[1].r},${four.cells[1].c}`);
+      const placeKey =
+        (seen.has(keyB) ? keyB :
+          (seen.has(keyA) ? keyA :
+            `${four.cells[1].r},${four.cells[1].c}`));
       const [r,c] = placeKey.split(',').map(Number);
       return {r,c,special: (four.dir==='h' ? SPECIAL.STRIPED_H : SPECIAL.STRIPED_V)};
     }
@@ -416,9 +460,162 @@
     return null;
   }
 
+  // Candy Crush special swap combos (resolved immediately after swap)
+  function buildSpecialSwapClear(a, b){
+    const A = board[a.r][a.c];
+    const B = board[b.r][b.c];
+    if (!A || !B) return null;
+
+    if (A.special === SPECIAL.CARGO || B.special === SPECIAL.CARGO) return null;
+
+    const clear = new Set();
+
+    const aStriped = isStriped(A);
+    const bStriped = isStriped(B);
+    const aWrapped = isWrapped(A);
+    const bWrapped = isWrapped(B);
+    const aBomb = isBomb(A);
+    const bBomb = isBomb(B);
+
+    // Bomb + Bomb => clear whole board
+    if (aBomb && bBomb){
+      addWholeBoard(clear);
+      clear.add(`${a.r},${a.c}`);
+      clear.add(`${b.r},${b.c}`);
+      return { clear, type: 'bomb+bomb' };
+    }
+
+    // Bomb + anything => CC rules
+    if (aBomb || bBomb){
+      const bombPos = aBomb ? a : b;
+      const otherPos = aBomb ? b : a;
+      const otherCell = aBomb ? B : A;
+
+      // Bomb + striped => convert all of that color into striped and fire
+      if (isStriped(otherCell)){
+        const color = otherCell.color;
+        for (let r=0; r<ROWS; r++){
+          for (let c=0; c<COLS; c++){
+            const cell = board[r][c];
+            if (!cell || cell.special === SPECIAL.CARGO) continue;
+            if (cell.color === color){
+              cell.special = randomStripedSpecial();
+              clear.add(`${r},${c}`);
+            }
+          }
+        }
+        clear.add(`${bombPos.r},${bombPos.c}`);
+        clear.add(`${otherPos.r},${otherPos.c}`);
+        return { clear, type: 'bomb+striped' };
+      }
+
+      // Bomb + wrapped => convert all of that color into wrapped and fire
+      if (isWrapped(otherCell)){
+        const color = otherCell.color;
+        for (let r=0; r<ROWS; r++){
+          for (let c=0; c<COLS; c++){
+            const cell = board[r][c];
+            if (!cell || cell.special === SPECIAL.CARGO) continue;
+            if (cell.color === color){
+              cell.special = SPECIAL.WRAPPED;
+              clear.add(`${r},${c}`);
+            }
+          }
+        }
+        clear.add(`${bombPos.r},${bombPos.c}`);
+        clear.add(`${otherPos.r},${otherPos.c}`);
+        return { clear, type: 'bomb+wrapped' };
+      }
+
+      // Bomb + normal => clear all of that color
+      const color = otherCell.color;
+      for (let r=0; r<ROWS; r++){
+        for (let c=0; c<COLS; c++){
+          const cell = board[r][c];
+          if (!cell || cell.special === SPECIAL.CARGO) continue;
+          if (cell.color === color) clear.add(`${r},${c}`);
+        }
+      }
+      clear.add(`${bombPos.r},${bombPos.c}`);
+      clear.add(`${otherPos.r},${otherPos.c}`);
+      return { clear, type: 'bomb+color' };
+    }
+
+    // Striped + Striped => cross clears through both
+    if (aStriped && bStriped){
+      addRow(clear, a.r);
+      addCol(clear, a.c);
+      addRow(clear, b.r);
+      addCol(clear, b.c);
+      clear.add(`${a.r},${a.c}`);
+      clear.add(`${b.r},${b.c}`);
+      return { clear, type: 'striped+striped' };
+    }
+
+    // Wrapped + Wrapped => bigger blast (we do 5x5 around both)
+    if (aWrapped && bWrapped){
+      for (let rr=a.r-2; rr<=a.r+2; rr++){
+        for (let cc=a.c-2; cc<=a.c+2; cc++){
+          if (inBounds(rr,cc)) clear.add(`${rr},${cc}`);
+        }
+      }
+      for (let rr=b.r-2; rr<=b.r+2; rr++){
+        for (let cc=b.c-2; cc<=b.c+2; cc++){
+          if (inBounds(rr,cc)) clear.add(`${rr},${cc}`);
+        }
+      }
+      clear.add(`${a.r},${a.c}`);
+      clear.add(`${b.r},${b.c}`);
+      return { clear, type: 'wrapped+wrapped' };
+    }
+
+    // Striped + Wrapped => 3 rows + 3 cols centered on the wrapped (or the striped if wrapped missing)
+    if ((aStriped && bWrapped) || (aWrapped && bStriped)){
+      const center = bWrapped ? b : a;
+      for (let dr=-1; dr<=1; dr++){
+        const rr = center.r + dr;
+        if (inBounds(rr,0)) addRow(clear, rr);
+      }
+      for (let dc=-1; dc<=1; dc++){
+        const cc = center.c + dc;
+        if (inBounds(0,cc)) addCol(clear, cc);
+      }
+      clear.add(`${a.r},${a.c}`);
+      clear.add(`${b.r},${b.c}`);
+      return { clear, type: 'striped+wrapped' };
+    }
+
+    return null;
+  }
+
+  // Single-special activation swap (striped/wrapped/bomb swapped with normal triggers)
+  function buildSingleSpecialSwapClear(a, b){
+    const A = board[a.r][a.c];
+    const B = board[b.r][b.c];
+    if (!A || !B) return null;
+
+    if (A.special === SPECIAL.CARGO || B.special === SPECIAL.CARGO) return null;
+
+    // special+special handled elsewhere
+    if (isSpecial(A) && isSpecial(B)) return null;
+
+    // If one is special, firing it is always a valid swap in Candy Crush
+    if (isSpecial(A) || isSpecial(B)){
+      const clear = new Set();
+      clear.add(`${a.r},${a.c}`);
+      clear.add(`${b.r},${b.c}`);
+      return { clear, type: 'single-special' };
+    }
+
+    return null;
+  }
+
   function expandSpecialClear(clearSet){
     // If a special is being cleared, expand its effect.
+    // Candy Crush-style: wrapped explodes twice.
     let changed = true;
+    const wrappedBlasts = [];
+
     while (changed){
       changed = false;
       const keys = Array.from(clearSet);
@@ -430,40 +627,37 @@
         if (cell.special === SPECIAL.CARGO) continue;
 
         if (cell.special === SPECIAL.STRIPED_H){
-          for (let cc=0; cc<COLS; cc++){
-            const k = `${r},${cc}`;
-            if (!clearSet.has(k)){ clearSet.add(k); changed = true; }
-          }
+          addRow(clearSet, r);
           cell.special = SPECIAL.NONE;
+          changed = true;
         } else if (cell.special === SPECIAL.STRIPED_V){
-          for (let rr=0; rr<ROWS; rr++){
-            const k = `${rr},${c}`;
-            if (!clearSet.has(k)){ clearSet.add(k); changed = true; }
-          }
+          addCol(clearSet, c);
           cell.special = SPECIAL.NONE;
+          changed = true;
         } else if (cell.special === SPECIAL.WRAPPED){
-          for (let rr=r-1; rr<=r+1; rr++){
-            for (let cc=c-1; cc<=c+1; cc++){
-              if (!inBounds(rr,cc)) continue;
-              const k = `${rr},${cc}`;
-              if (!clearSet.has(k)){ clearSet.add(k); changed = true; }
-            }
-          }
+          add3x3(clearSet, r, c);
+          wrappedBlasts.push({r,c});
           cell.special = SPECIAL.NONE;
+          changed = true;
         } else if (cell.special === SPECIAL.BOMB){
           const target = cell.color;
           for (let rr=0; rr<ROWS; rr++){
             for (let cc=0; cc<COLS; cc++){
               const other = board[rr][cc];
               if (other && other.special !== SPECIAL.CARGO && other.color === target){
-                const k = `${rr},${cc}`;
-                if (!clearSet.has(k)){ clearSet.add(k); changed = true; }
+                clearSet.add(`${rr},${cc}`);
               }
             }
           }
           cell.special = SPECIAL.NONE;
+          changed = true;
         }
       }
+    }
+
+    // second wrapped blast
+    for (const w of wrappedBlasts){
+      add3x3(clearSet, w.r, w.c);
     }
   }
 
@@ -669,6 +863,71 @@
     await animateSwap(a,b);
     swapInBoard(a,b);
 
+    // Candy Crush: special+special swaps resolve immediately even if no normal match
+    const specialCombo = buildSpecialSwapClear(a,b);
+    if (specialCombo){
+      setSwaps(swaps + 1);
+      clearSelection();
+      render();
+
+      cascadeCount = 0;
+      setCombo(1);
+      cascadeCount++;
+      setCombo(1 + (cascadeCount - 1) * COMBO_BONUS_STEP);
+
+      await clearMatches(specialCombo.clear);
+
+      const moves = dropTiles();
+      refillTiles();
+      render();
+      await animateDrop(moves);
+
+      if (checkCargoBottom()){
+        const moves2 = dropTiles();
+        refillTiles();
+        render();
+        await animateDrop(moves2);
+      }
+
+      await resolveBoard(null, null);
+
+      busy = false;
+      return;
+    }
+
+    // Candy Crush: swapping a single special activates it (even if not creating a 3-match)
+    const singleSpecial = buildSingleSpecialSwapClear(a,b);
+    if (singleSpecial){
+      setSwaps(swaps + 1);
+      clearSelection();
+      render();
+
+      cascadeCount = 0;
+      setCombo(1);
+      cascadeCount++;
+      setCombo(1 + (cascadeCount - 1) * COMBO_BONUS_STEP);
+
+      await clearMatches(singleSpecial.clear);
+
+      const moves = dropTiles();
+      refillTiles();
+      render();
+      await animateDrop(moves);
+
+      if (checkCargoBottom()){
+        const moves2 = dropTiles();
+        refillTiles();
+        render();
+        await animateDrop(moves2);
+      }
+
+      await resolveBoard(null, null);
+
+      busy = false;
+      return;
+    }
+
+    // Otherwise: swap must create a match
     const { matches } = findMatches();
     if (matches.size === 0){
       sBad();
@@ -736,10 +995,11 @@
       if (selected.r === cell.r && selected.c === cell.c){
         selected = null;
       } else if (isAdjacent(selected, cell)){
-        const a = selected;
+        const a = selected;   // "dragged from"
+        const b = cell;       // "dragged to"
         selected = null;
         render();
-        trySwap(a, cell);
+        trySwap(a, b);
         return;
       } else {
         selected = cell;
@@ -767,8 +1027,8 @@
       dir = dy > 0 ? {dr:1, dc:0} : {dr:-1, dc:0};
     }
 
-    const a = drag.startCell;
-    const b = { r: a.r + dir.dr, c: a.c + dir.dc };
+    const a = drag.startCell; // "dragged from"
+    const b = { r: a.r + dir.dr, c: a.c + dir.dc }; // "dragged to"
     if (!inBounds(b.r,b.c)) return;
 
     drag.active = false;
