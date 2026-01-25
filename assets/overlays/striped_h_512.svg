@@ -1,53 +1,81 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="stripeCore" x1="92" y1="92" x2="420" y2="420" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.96"/>
-      <stop offset="0.55" stop-color="#ffffff" stop-opacity="0.78"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0.56"/>
+    <clipPath id="clipInset">
+      <rect x="66" y="66" width="380" height="380" rx="96" ry="96"/>
+    </clipPath>
+
+    <!-- Warm arcane light (not pure white) -->
+    <linearGradient id="arcLight" x1="110" y1="110" x2="420" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff8e6" stop-opacity="0.95"/>
+      <stop offset="0.55" stop-color="#ffe7b0" stop-opacity="0.70"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.45"/>
     </linearGradient>
 
-    <linearGradient id="stripeGlow" x1="92" y1="92" x2="420" y2="420" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.55"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0.20"/>
-    </linearGradient>
+    <!-- Emboss shadow for carved feel -->
+    <filter id="emboss" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="3" stdDeviation="2" flood-color="#000" flood-opacity="0.28"/>
+      <feDropShadow dx="0" dy="-1" stdDeviation="1.5" flood-color="#fff" flood-opacity="0.10"/>
+    </filter>
 
-    <filter id="softGlow" x="-45%" y="-45%" width="190%" height="190%">
-      <feGaussianBlur in="SourceGraphic" stdDeviation="7" result="b"/>
+    <!-- Energy bloom -->
+    <filter id="bloom" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="9" result="b"/>
       <feMerge>
         <feMergeNode in="b"/>
         <feMergeNode in="SourceGraphic"/>
       </feMerge>
     </filter>
 
-    <filter id="microShadow" x="-25%" y="-25%" width="150%" height="150%">
-      <feDropShadow dx="0" dy="2" stdDeviation="1.8" flood-color="#000" flood-opacity="0.22"/>
+    <!-- subtle noise texture -->
+    <filter id="grain" x="-20%" y="-20%" width="140%" height="140%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch" result="n"/>
+      <feColorMatrix type="matrix" values="
+        1 0 0 0 0
+        0 1 0 0 0
+        0 0 1 0 0
+        0 0 0 .08 0" />
+      <feComposite operator="in" in2="SourceGraphic"/>
     </filter>
-
-    <clipPath id="clipInset">
-      <rect x="62" y="62" width="388" height="388" rx="94" ry="94"/>
-    </clipPath>
   </defs>
 
   <g clip-path="url(#clipInset)">
-    <!-- soft glow stripes -->
-    <g filter="url(#softGlow)" opacity="0.95">
-      <rect x="96" y="150" width="320" height="36" rx="18" fill="url(#stripeGlow)"/>
-      <rect x="96" y="238" width="320" height="36" rx="18" fill="url(#stripeGlow)"/>
-      <rect x="96" y="326" width="320" height="36" rx="18" fill="url(#stripeGlow)"/>
+    <!-- soft energy underglow bands -->
+    <g filter="url(#bloom)" opacity="0.85">
+      <path d="M108 168 H404 Q420 168 420 184 V196 Q420 212 404 212 H108 Q92 212 92 196 V184 Q92 168 108 168Z"
+            fill="url(#arcLight)" opacity="0.45"/>
+      <path d="M108 240 H404 Q420 240 420 256 V268 Q420 284 404 284 H108 Q92 284 92 268 V256 Q92 240 108 240Z"
+            fill="url(#arcLight)" opacity="0.42"/>
+      <path d="M108 312 H404 Q420 312 420 328 V340 Q420 356 404 356 H108 Q92 356 92 340 V328 Q92 312 108 312Z"
+            fill="url(#arcLight)" opacity="0.40"/>
     </g>
 
-    <!-- crisp core stripes -->
-    <g filter="url(#microShadow)">
-      <rect x="104" y="158" width="304" height="22" rx="11" fill="url(#stripeCore)"/>
-      <rect x="104" y="246" width="304" height="22" rx="11" fill="url(#stripeCore)"/>
-      <rect x="104" y="334" width="304" height="22" rx="11" fill="url(#stripeCore)"/>
+    <!-- carved core bands -->
+    <g filter="url(#emboss)" opacity="0.92">
+      <path d="M120 176 H392 Q404 176 404 188 V192 Q404 204 392 204 H120 Q108 204 108 192 V188 Q108 176 120 176Z"
+            fill="url(#arcLight)"/>
+      <path d="M120 248 H392 Q404 248 404 260 V264 Q404 276 392 276 H120 Q108 276 108 264 V260 Q108 248 120 248Z"
+            fill="url(#arcLight)"/>
+      <path d="M120 320 H392 Q404 320 404 332 V336 Q404 348 392 348 H120 Q108 348 108 336 V332 Q108 320 120 320Z"
+            fill="url(#arcLight)"/>
     </g>
 
-    <!-- top-left specular glint (matches your sprites) -->
-    <g opacity="0.55" filter="url(#softGlow)">
-      <path d="M104 140 C150 108, 214 90, 262 94 C214 122, 162 154, 130 186 C118 170, 110 156, 104 140Z"
-            fill="#ffffff"/>
+    <!-- rune ticks & filigree (subtle) -->
+    <g opacity="0.55" filter="url(#bloom)" stroke-linecap="round" stroke="#fff8e6">
+      <!-- top band ticks -->
+      <path d="M150 190 v-10 M190 190 v-10 M230 190 v-10 M282 190 v-10 M322 190 v-10 M362 190 v-10" stroke-width="4"/>
+      <!-- mid band ticks -->
+      <path d="M150 262 v-10 M190 262 v-10 M230 262 v-10 M282 262 v-10 M322 262 v-10 M362 262 v-10" stroke-width="4"/>
+      <!-- bottom band ticks -->
+      <path d="M150 334 v-10 M190 334 v-10 M230 334 v-10 M282 334 v-10 M322 334 v-10 M362 334 v-10" stroke-width="4"/>
     </g>
+
+    <!-- top-left specular glint to match your gem lighting -->
+    <g opacity="0.40" filter="url(#bloom)">
+      <path d="M96 134 C150 98, 220 86, 268 92 C222 120, 162 154, 128 196 C114 176, 102 154, 96 134Z" fill="#fff8e6"/>
+    </g>
+
+    <!-- micro grain -->
+    <rect x="66" y="66" width="380" height="380" rx="96" ry="96" fill="#ffffff" opacity="0.04" filter="url(#grain)"/>
   </g>
 </svg>

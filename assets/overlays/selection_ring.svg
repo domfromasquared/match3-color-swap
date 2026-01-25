@@ -1,25 +1,33 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="sel" x1="92" y1="92" x2="420" y2="420" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0.55"/>
-    </linearGradient>
-    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
-      <feGaussianBlur in="SourceGraphic" stdDeviation="9" result="b"/>
+    <filter id="bloom" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="10" result="b"/>
       <feMerge>
         <feMergeNode in="b"/>
         <feMergeNode in="SourceGraphic"/>
       </feMerge>
     </filter>
+    <linearGradient id="ring" x1="110" y1="110" x2="420" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff8e6" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#ffe7b0" stop-opacity="0.55"/>
+    </linearGradient>
   </defs>
 
-  <g filter="url(#glow)">
-    <rect x="52" y="52" width="408" height="408" rx="108" ry="108"
-          fill="none" stroke="url(#sel)" stroke-width="18" stroke-linejoin="round"/>
+  <g filter="url(#bloom)">
+    <rect x="56" y="56" width="400" height="400" rx="110" ry="110"
+          fill="none" stroke="url(#ring)" stroke-width="18"/>
   </g>
 
-  <!-- thin inner stroke for crispness -->
-  <rect x="68" y="68" width="376" height="376" rx="98" ry="98"
-        fill="none" stroke="#ffffff" stroke-opacity="0.65" stroke-width="6"/>
+  <!-- rune ticks -->
+  <g opacity="0.55" stroke="#fff8e6" stroke-width="6" stroke-linecap="round">
+    <path d="M128 116 h26"/>
+    <path d="M358 116 h26"/>
+    <path d="M128 396 h26"/>
+    <path d="M358 396 h26"/>
+  </g>
+
+  <!-- inner crisp line -->
+  <rect x="74" y="74" width="364" height="364" rx="98" ry="98"
+        fill="none" stroke="#ffffff" stroke-opacity="0.28" stroke-width="6"/>
 </svg>

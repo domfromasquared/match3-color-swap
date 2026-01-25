@@ -1,36 +1,43 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <defs>
-    <radialGradient id="aura" cx="210" cy="190" r="260" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.55"/>
-      <stop offset="0.25" stop-color="#ffffff" stop-opacity="0.30"/>
-      <stop offset="0.55" stop-color="#ffffff" stop-opacity="0.10"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
-    </radialGradient>
-
-    <filter id="softGlow" x="-60%" y="-60%" width="220%" height="220%">
-      <feGaussianBlur in="SourceGraphic" stdDeviation="10" result="b"/>
+    <filter id="bloom" x="-70%" y="-70%" width="240%" height="240%">
+      <feGaussianBlur stdDeviation="14" result="b"/>
       <feMerge>
         <feMergeNode in="b"/>
         <feMergeNode in="SourceGraphic"/>
       </feMerge>
     </filter>
 
+    <!-- warm-white core aura -->
+    <radialGradient id="coreAura" cx="210" cy="190" r="270" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff8e6" stop-opacity="0.52"/>
+      <stop offset="0.30" stop-color="#ffe7b0" stop-opacity="0.26"/>
+      <stop offset="0.62" stop-color="#ffffff" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+
     <clipPath id="clipCircle">
-      <circle cx="256" cy="256" r="230"/>
+      <circle cx="256" cy="256" r="232"/>
     </clipPath>
   </defs>
 
-  <!-- soft aura -->
-  <g filter="url(#softGlow)">
-    <circle cx="256" cy="256" r="230" fill="url(#aura)"/>
+  <!-- soft aura bloom -->
+  <g filter="url(#bloom)">
+    <circle cx="256" cy="256" r="232" fill="url(#coreAura)"/>
   </g>
 
-  <!-- subtle star glints (top-left biased) -->
-  <g clip-path="url(#clipCircle)" opacity="0.55">
-    <path d="M148 156 L170 156 M159 145 L159 167" stroke="#fff" stroke-width="6" stroke-linecap="round" filter="url(#softGlow)"/>
-    <path d="M210 120 L226 120 M218 112 L218 128" stroke="#fff" stroke-width="5" stroke-linecap="round" filter="url(#softGlow)"/>
-    <path d="M324 214 L346 214 M335 203 L335 225" stroke="#fff" stroke-width="5" stroke-linecap="round" filter="url(#softGlow)"/>
-    <path d="M292 330 L310 330 M301 322 L301 338" stroke="#fff" stroke-width="4" stroke-linecap="round" filter="url(#softGlow)" opacity="0.75"/>
+  <!-- arcane constellation specks (top-left biased) -->
+  <g clip-path="url(#clipCircle)" opacity="0.55" filter="url(#bloom)">
+    <circle cx="162" cy="150" r="6" fill="#fff8e6"/>
+    <circle cx="214" cy="126" r="4" fill="#fff8e6" opacity="0.85"/>
+    <circle cx="334" cy="212" r="5" fill="#fff8e6" opacity="0.75"/>
+    <circle cx="292" cy="330" r="4" fill="#fff8e6" opacity="0.65"/>
+    <circle cx="210" cy="286" r="3" fill="#fff8e6" opacity="0.65"/>
+  </g>
+
+  <!-- subtle sigil ring -->
+  <g opacity="0.25" filter="url(#bloom)">
+    <circle cx="256" cy="256" r="168" fill="none" stroke="#fff1cc" stroke-width="6" stroke-dasharray="14 18"/>
   </g>
 </svg>
