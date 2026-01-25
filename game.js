@@ -303,6 +303,81 @@
     return { r, c };
   }
 
+    // =========================
+  // ICE TILES (blocker layer)
+  // =========================
+  const ICE = {
+    chance1: 0.10, // 1-layer ice
+    chance2: 0.06, // 2-layer ice
+    // If you want fewer ice tiles, lower these.
+  };
+
+  // iceMap[r][c] = 0,1,2 (layers of ice on the cell)
+  let iceMap = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+
+  function initIceMap(){
+    iceMap = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+
+    for (let r=0; r<ROWS; r++){
+      for (let c=0; c<COLS; c++){
+        // Don't ice the top row too heavily (optional, makes early game feel better)
+        const bias = (r <= 1) ? 0.75 : 1.0;
+
+        const roll = Math.random();
+        if (roll < ICE.chance2 * bias) iceMap[r][c] = 2;
+        else if (roll < (ICE.chance2 + ICE.chance1) * bias) iceMap[r][c] = 1;
+      }
+    }
+  }
+
+  function damageIceAt(r, c){
+    if (!iceMap?.[r]) return false;
+    if (iceMap[r][c] <= 0) return false;
+    iceMap[r][c] -= 1;
+    return true;
+  }
+
+  function drawIceOverlay(x, y, size, level, alpha=1){
+    if (!level) return;
+
+    // Frosty “in-world” overlay, top-left lit
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // soft glaze
+    const g = ctx.createLinearGradient(x + size*0.15, y + size*0.15, x + size*0.9, y + size*0.9);
+    g.addColorStop(0, 'rgba(220,255,255,0.22)');
+    g.addColorStop(1, 'rgba(120,200,255,0.08)');
+    ctx.fillStyle = g;
+    roundRect(ctx, x+2, y+2, size-4, size-4, size*0.22);
+    ctx.fill();
+
+    // edge sheen
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 2;
+    roundRect(ctx, x+3, y+3, size-6, size-6, size*0.22);
+    ctx.stroke();
+
+    // “crack” lines scale with level
+    ctx.globalAlpha = alpha * (level === 2 ? 0.75 : 0.45);
+    ctx.lineWidth = level === 2 ? 2.4 : 1.8;
+    ctx.strokeStyle = 'rgba(245,255,255,0.55)';
+
+    ctx.beginPath();
+    ctx.moveTo(x + size*0.22, y + size*0.32);
+    ctx.lineTo(x + size*0.62, y + size*0.18);
+    ctx.lineTo(x + size*0.82, y + size*0.44);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(x + size*0.18, y + size*0.70);
+    ctx.lineTo(x + size*0.42, y + size*0.52);
+    ctx.lineTo(x + size*0.78, y + size*0.76);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
   // =========================
   // Animation state per tile id
   // =========================
@@ -919,7 +994,9 @@
         ctx.scale(sc, sc);
         ctx.translate(-cx, -cy);
 
-        drawGem(cell, px, py, tilePx, al, isSel, isHint);
+                drawGem(cell, px, py, tilePx, al, isSel, isHint);
+        drawIceOverlay(px, py, tilePx, iceMap[r][c], al);
+
 
         ctx.restore();
       }
@@ -995,6 +1072,7 @@
     // Real board bootstrap
     generateBoardNoMatches();
     spawnCargoAtTop();
+    initIceMap();
     syncAnimTargetsFromBoard();
     setAnimInstantToTargets();
 
@@ -1760,6 +1838,13 @@
       const cell = board[r]?.[c];
       if (!cell) continue;
       if (cell.special === SPECIAL.CARGO) continue;
+            // Ice takes damage when something on that cell is cleared
+      if (damageIceAt(r, c)){
+        // small juice for ice crack (optional)
+        const cx = padPx + c*(tilePx+gapPx) + tilePx*0.5;
+        const cy = padPx + r*(tilePx+gapPx) + tilePx*0.5;
+        spawnSparkBurst(cx, cy, 6, 0.6);
+      }
 
       // remove anim state too
       animMap.delete(cell.id);
@@ -1841,6 +1926,7 @@
       animMap.clear();
       generateBoardNoMatches();
       spawnCargoAtTop();
+      initIceMap();
       syncAnimTargetsFromBoard();
       setAnimInstantToTargets();
       toast('Board refreshed!');
@@ -1867,6 +1953,7 @@
     animMap.clear();
     generateBoardNoMatches();
     spawnCargoAtTop();
+    initIceMap();
     syncAnimTargetsFromBoard();
     setAnimInstantToTargets();
   }
@@ -1885,6 +1972,7 @@ if (!pair){
   animMap.clear();
   generateBoardNoMatches();
   spawnCargoAtTop();
+  initIceMap();
   syncAnimTargetsFromBoard();
   setAnimInstantToTargets();
   return;
