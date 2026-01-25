@@ -190,7 +190,6 @@
   }
   function clamp(v, a, b){ return Math.max(a, Math.min(b, v)); }
   function lerp(a,b,t){ return a + (b-a)*t; }
-  function easeOutCubic(t){ t = clamp(t,0,1); return 1 - Math.pow(1-t,3); }
 
   // =========================
   // Toast / HUD (same behavior)
@@ -1675,36 +1674,6 @@
     if (keys.size >= 7){
       addShake(6 + keys.size * 0.2, 0.12);
     }
-
-    // finish
-    const elapsed = performance.now() - t0;
-    const remain = Math.max(0, CLEAR_MS - elapsed);
-    await sleep(remain);
-  }
-
-    // small delay then shrink
-    await sleep(Math.floor(CLEAR_MS * 0.45));
-    for (const key of keys){
-      const [r,c] = key.split(',').map(Number);
-      const cell = board[r]?.[c];
-      if (!cell) continue;
-      if (cell.special === SPECIAL.CARGO) continue;
-      const a = animMap.get(cell.id);
-      if (!a) continue;
-      a.tScale = 0.55;
-    }
-
-    // optional: bigger clear -> little screen shake
-    if (keys.size >= 7){
-      addShake(6 + keys.size * 0.2, 0.12);
-    }
-
-    // finish
-    const elapsed = performance.now() - t0;
-    const remain = Math.max(0, CLEAR_MS - elapsed);
-    await sleep(remain);
-  }
-
 
     // finish
     const elapsed = performance.now() - t0;
