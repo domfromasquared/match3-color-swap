@@ -634,7 +634,7 @@
   // =========================
   // Board bootstrap (temporary)
   // =========================
-  function generateBoardPlaceholder(){
+  function generateBoardNoMatches(){
     board = Array.from({length: ROWS}, ()=>Array(COLS).fill(null));
     for (let r=0; r<ROWS; r++){
       for (let c=0; c<COLS; c++){
@@ -682,7 +682,7 @@
     resizeCanvasToFit();
 
     // placeholder board (Part 2 will replace with your no-pre-match generator + rules)
-    generateBoardPlaceholder();
+    generateBoardNoMatches();
 
     // HUD
     setScore(0);
@@ -708,18 +708,19 @@
   // =========================
   function startNewRound(){
     hintSet.clear();
-    clearSelection();
-    busy = false;
-    locked = false;
+clearSelection();
+busy = false;
+locked = false;
 
-    setScore(0);
-    setSwaps(0);
-    setCombo(1);
+setScore(0);
+setSwaps(0);
+setCombo(1);
 
-    // Part 2 will use real generator; for now regen placeholder
-    animMap.clear();
-    generateBoardPlaceholder();
-    syncAnimTargetsFromBoard();
+animMap.clear();
+generateBoardNoMatches();
+spawnCargoAtTop();
+syncAnimTargetsFromBoard();
+setAnimInstantToTargets();
   }
 
   function setLocked(isLocked){
@@ -1452,7 +1453,7 @@
   // IMPORTANT: Update Part 1 startNewRound to use real generator
   // Replace the body of startNewRound() in Part 1 with this:
   // =========================
-  /*
+
   function startNewRound(){
     hintSet.clear();
     clearSelection();
@@ -1469,45 +1470,45 @@
     syncAnimTargetsFromBoard();
     setAnimInstantToTargets();
   }
-  */
-
+  /*
   // =========================
   // IMPORTANT: Update Part 1 showHint to use real hint logic
   // Replace showHint() in Part 1 with this:
   // =========================
-  /*
+  */
   function showHint(){
     if (busy || locked) return;
-    hintSet.clear();
-    const pair = findAnyValidMove();
-    if (!pair){
-      toast('No moves. Refreshing…');
-      animMap.clear();
-      generateBoardNoMatches();
-      spawnCargoAtTop();
-      syncAnimTargetsFromBoard();
-      setAnimInstantToTargets();
-      return;
-    }
-    const [a,b] = pair;
-    hintSet.add(`${a.r},${a.c}`);
-    hintSet.add(`${b.r},${b.c}`);
-    toast('Hint highlighted!');
-    beep(740, 0.05, 'triangle', 0.04);
-    setTimeout(()=>hintSet.clear(), 1000);
+hintSet.clear();
+const pair = findAnyValidMove();
+if (!pair){
+  toast('No moves. Refreshing…');
+  animMap.clear();
+  generateBoardNoMatches();
+  spawnCargoAtTop();
+  syncAnimTargetsFromBoard();
+  setAnimInstantToTargets();
+  return;
+}
+const [a,b] = pair;
+hintSet.add(`${a.r},${a.c}`);
+hintSet.add(`${b.r},${b.c}`);
+toast('Hint highlighted!');
+beep(740, 0.05, 'triangle', 0.04);
+setTimeout(()=>hintSet.clear(), 1000);
+
   }
-  */
+  
 
   // =========================
   // IMPORTANT: Update Part 1 init() placeholder generator call
-  // Replace generateBoardPlaceholder(); with:
+  // Replace generateBoardNoMatches(); with:
   // =========================
-  /*
+  
     generateBoardNoMatches();
     spawnCargoAtTop();
     syncAnimTargetsFromBoard();
     setAnimInstantToTargets();
-  */
+  
 
 /* game.js (Canvas upgrade) - Part 3/3
    Input + swap execution glue.
@@ -1715,16 +1716,11 @@
     busy = false;
   }
 
-  // =========================
-  // Wire canvas events in init()
-  // Add these lines near the end of init() in Part 1:
-  // =========================
-  /*
     canvas.addEventListener('pointerdown', onPointerDown, { passive:false });
     canvas.addEventListener('pointermove', onPointerMove, { passive:false });
     canvas.addEventListener('pointerup', onPointerUp, { passive:true });
     canvas.addEventListener('pointercancel', onPointerUp, { passive:true });
-  */
+  
 
   // =========================
   // Also replace Part 1 placeholder board generator usage as noted in Part 2.
