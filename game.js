@@ -1,8 +1,13 @@
-/* game.js - Match-3 engine (touch drag + tap), specials, combos, cargo objective.
-   Exposes window.ColorSwapGame for multiplayer.js to control rounds. */
+/* game.js (Canvas upgrade) - Part 1/3
+   Canvas renderer + animation system (procedural gems for now), keeps API for multiplayer.js.
+   Next parts will include: core match logic + special rules integration + input swap/drag handling.
+*/
 (() => {
   'use strict';
 
+  // =========================
+  // Constants (same as before)
+  // =========================
   const ROWS = 8;
   const COLS = 8;
 
@@ -24,25 +29,40 @@
     CARGO: 'cargo',
   };
 
-  const SWAP_MS = 130;
-  const DROP_MS = 140;
+  const BASE_POINTS_PER_TILE = 10;
+  const COMBO_BONUS_STEP = 0.25;
+  const CARGO_BONUS = 250;
+
+  // Animation timing (canvas uses easing rather than CSS transitions)
+  const SWAP_MS = 140;
+  const DROP_MS = 170;
+  const CLEAR_MS = 180;
   const CASCADE_PAUSE_MS = 55;
 
-  const BASE_POINTS_PER_TILE = 10;
-  const COMBO_BONUS_STEP = 0.25;     // x1, x1.25, x1.5...
-  const CARGO_BONUS = 250;           // bonus points when cargo reaches bottom
+  // Canvas feel
+  const DROP_EASE = 14;      // higher = snappier
+  const SWAP_EASE = 18;
+  const CLEAR_EASE = 16;
 
+  // =========================
+  // State / UI bindings
+  // =========================
   let ui = {};
-  let boardEl, boardWrap;
-  let toastEl, srAnnounce;
-  let scoreEl, comboEl, swapsEl;
+  let boardWrap = null;
+  let canvas = null;
+  let ctx = null;
 
-  let tiles = [];
-  let board = [];
+  let toastEl = null;
+  let srAnnounce = null;
+  let scoreEl = null;
+  let comboEl = null;
+  let swapsEl = null;
+
+  let board = [];           // board[r][c] = cell or null
   let busy = false;
   let locked = true;
 
-  let selected = null;
+  let selected = null;      // {r,c}
   let score = 0;
   let swaps = 0;
   let comboMult = 1;
@@ -52,51 +72,14 @@
   let onSwaps = () => {};
   let onCombo = () => {};
 
-  // sound
-  let soundOn = true;
-  let audioCtx = null;
-
-  // unique ids for debugging
+  // unique ids
   let uid = 1;
 
-  // drag
-  let drag = {
-    active: false,
-    pointerId: null,
-    startCell: null,
-    startX: 0,
-    startY: 0,
-  };
-
-  const sleep = (ms) => new Promise(res => setTimeout(res, ms));
-  const inBounds = (r,c)=> r>=0 && r<ROWS && c>=0 && c<COLS;
-  const isAdjacent = (a,b)=> (Math.abs(a.r-b.r)+Math.abs(a.c-b.c))===1;
-
-  // --- Candy Crush special helpers ---
-  function isStriped(cell){ return cell.special === SPECIAL.STRIPED_H || cell.special === SPECIAL.STRIPED_V; }
-  function isWrapped(cell){ return cell.special === SPECIAL.WRAPPED; }
-  function isBomb(cell){ return cell.special === SPECIAL.BOMB; }
-  function isSpecial(cell){ return isStriped(cell) || isWrapped(cell) || isBomb(cell); }
-
-  function addRow(set, r){ for (let c=0; c<COLS; c++) set.add(`${r},${c}`); }
-  function addCol(set, c){ for (let r=0; r<ROWS; r++) set.add(`${r},${c}`); }
-  function add3x3(set, r, c){
-    for (let rr=r-1; rr<=r+1; rr++){
-      for (let cc=c-1; cc<=c+1; cc++){
-        if (inBounds(rr,cc)) set.add(`${rr},${cc}`);
-      }
-    }
-  }
-  function addWholeBoard(set){
-    for (let r=0; r<ROWS; r++){
-      for (let c=0; c<COLS; c++){
-        set.add(`${r},${c}`);
-      }
-    }
-  }
-  function randomStripedSpecial(){
-    return Math.random() < 0.5 ? SPECIAL.STRIPED_H : SPECIAL.STRIPED_V;
-  }
+  // =========================
+  // Sound (kept from your file)
+  // =========================
+  let soundOn = true;
+  let audioCtx = null;
 
   function ensureAudio(){
     if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -125,6 +108,35 @@
     setTimeout(()=>beep(880, 0.05, 'triangle', 0.045), 55);
   };
 
+  // =========================
+  // Helpers
+  // =========================
+  const sleep = (ms) => new Promise(res => setTimeout(res, ms));
+  const inBounds = (r,c)=> r>=0 && r<ROWS && c>=0 && c<COLS;
+  const isAdjacent = (a,b)=> (Math.abs(a.r-b.r)+Math.abs(a.c-b.c))===1;
+
+  function randColor(){ return Math.floor(Math.random() * COLORS.length); }
+  function makeCell(color, special=SPECIAL.NONE){ return { color, special, id: uid++ }; }
+
+  function hexToRgb(hex){
+    const h = hex.replace('#','');
+    return {
+      r: parseInt(h.substring(0,2),16),
+      g: parseInt(h.substring(2,4),16),
+      b: parseInt(h.substring(4,6),16),
+    };
+  }
+  function rgba(hex, a){
+    const {r,g,b} = hexToRgb(hex);
+    return `rgba(${r},${g},${b},${a})`;
+  }
+  function clamp(v, a, b){ return Math.max(a, Math.min(b, v)); }
+  function lerp(a,b,t){ return a + (b-a)*t; }
+  function easeOutCubic(t){ t = clamp(t,0,1); return 1 - Math.pow(1-t,3); }
+
+  // =========================
+  // Toast / HUD (same behavior)
+  // =========================
   let toastTimer = null;
   function toast(msg){
     if (!toastEl) return;
@@ -135,98 +147,11 @@
     toastTimer = setTimeout(()=>toastEl.classList.remove('show'), 1200);
   }
 
-  function randColor(){ return Math.floor(Math.random() * COLORS.length); }
-  function makeCell(color, special=SPECIAL.NONE){ return { color, special, id: uid++ }; }
-
-  function hexToRgba(hex, a){
-    const h = hex.replace('#','');
-    const r = parseInt(h.substring(0,2),16);
-    const g = parseInt(h.substring(2,4),16);
-    const b = parseInt(h.substring(4,6),16);
-    return `rgba(${r},${g},${b},${a})`;
-  }
-
-  function clampTileSize(){
-    if (!boardWrap) return;
-    const wrapRect = boardWrap.getBoundingClientRect();
-    const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gap')) || 7;
-    const pad = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--board-pad')) || 12;
-
-    const availW = Math.max(240, wrapRect.width);
-    const availH = Math.max(240, wrapRect.height);
-
-    // board = tile*8 + gap*7 + pad*2
-    const maxTileW = Math.floor((availW - (gap*7) - (pad*2)) / 8);
-    const maxTileH = Math.floor((availH - (gap*7) - (pad*2)) / 8);
-    const tile = Math.max(28, Math.min(52, Math.min(maxTileW, maxTileH)));
-
-    document.documentElement.style.setProperty('--tile', tile + 'px');
-  }
-
-  function buildBoardDOM(){
-    boardEl.innerHTML = '';
-    tiles = Array.from({length: ROWS}, ()=>Array(COLS).fill(null));
-
-    for (let r=0; r<ROWS; r++){
-      for (let c=0; c<COLS; c++){
-        const div = document.createElement('div');
-        div.className = 'tile';
-        div.setAttribute('role', 'gridcell');
-        div.dataset.r = String(r);
-        div.dataset.c = String(c);
-
-        const mark = document.createElement('div');
-        mark.className = 'mark';
-        div.appendChild(mark);
-
-        boardEl.appendChild(div);
-        tiles[r][c] = div;
-      }
-    }
-
-    boardEl.addEventListener('pointerdown', onPointerDown, {passive:false});
-    boardEl.addEventListener('pointermove', onPointerMove, {passive:false});
-    boardEl.addEventListener('pointerup', onPointerUp, {passive:true});
-    boardEl.addEventListener('pointercancel', onPointerUp, {passive:true});
-  }
-
-  function paintTile(el, cell){
-    el.classList.remove('striped-h','striped-v','wrapped','bomb','cargo','selected','hint','clearing');
-
-    if (cell.special === SPECIAL.CARGO){
-      el.classList.add('cargo');
-      el.style.background = `linear-gradient(180deg, #ffe46b, #ff9f2c)`;
-      el.style.boxShadow = `0 14px 26px rgba(0,0,0,.45), 0 0 18px rgba(255,230,120,.22)`;
-    } else {
-      const col = COLORS[cell.color];
-      el.style.background = `linear-gradient(180deg, ${col.b}, ${col.a})`;
-      el.style.boxShadow = `0 10px 22px rgba(0,0,0,.35), 0 0 18px ${hexToRgba(col.a, 0.16)}`;
-    }
-
-    if (cell.special === SPECIAL.STRIPED_H) el.classList.add('striped-h');
-    if (cell.special === SPECIAL.STRIPED_V) el.classList.add('striped-v');
-    if (cell.special === SPECIAL.WRAPPED) el.classList.add('wrapped');
-    if (cell.special === SPECIAL.BOMB) el.classList.add('bomb');
-  }
-
-  function render(){
-    for (let r=0; r<ROWS; r++){
-      for (let c=0; c<COLS; c++){
-        paintTile(tiles[r][c], board[r][c]);
-      }
-    }
-    if (selected){
-      tiles[selected.r][selected.c].classList.add('selected');
-    }
-    updateHUD();
-  }
-
   function updateHUD(){
     if (scoreEl) scoreEl.textContent = String(score);
     if (comboEl) comboEl.textContent = `x${comboMult.toFixed(2).replace(/\.00$/,'')}`;
     if (swapsEl) swapsEl.textContent = String(swaps);
   }
-
   function setScore(newScore){
     score = newScore;
     updateHUD();
@@ -245,15 +170,656 @@
 
   function clearSelection(){ selected = null; }
 
+  // =========================
+  // Canvas sizing + board metrics
+  // =========================
+  let DPR = 1;
+  let tilePx = 40;
+  let gapPx = 7;
+  let padPx = 12;
+  let boardPx = 0;
+
+  function readCssMetrics(){
+    const root = getComputedStyle(document.documentElement);
+    tilePx = parseFloat(root.getPropertyValue('--tile')) || tilePx;
+    gapPx  = parseFloat(root.getPropertyValue('--gap')) || gapPx;
+    padPx  = parseFloat(root.getPropertyValue('--board-pad')) || padPx;
+    boardPx = padPx*2 + tilePx*COLS + gapPx*(COLS-1);
+  }
+
+  function clampTileSize(){
+    if (!boardWrap) return;
+
+    const wrapRect = boardWrap.getBoundingClientRect();
+    const root = getComputedStyle(document.documentElement);
+    const gap = parseFloat(root.getPropertyValue('--gap')) || 7;
+    const pad = parseFloat(root.getPropertyValue('--board-pad')) || 12;
+
+    const availW = Math.max(240, wrapRect.width);
+    const availH = Math.max(240, wrapRect.height);
+
+    const maxTileW = Math.floor((availW - (gap*7) - (pad*2)) / 8);
+    const maxTileH = Math.floor((availH - (gap*7) - (pad*2)) / 8);
+    const tile = Math.max(28, Math.min(56, Math.min(maxTileW, maxTileH)));
+
+    document.documentElement.style.setProperty('--tile', tile + 'px');
+    readCssMetrics();
+    resizeCanvasToFit();
+  }
+
+  function resizeCanvasToFit(){
+    if (!canvas || !ctx) return;
+    readCssMetrics();
+
+    const rect = canvas.getBoundingClientRect();
+    DPR = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+
+    canvas.width = Math.floor(rect.width * DPR);
+    canvas.height = Math.floor(rect.height * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0); // draw in CSS pixels
+  }
+
+  function cellToXY(r, c){
+    const x = padPx + c*(tilePx + gapPx);
+    const y = padPx + r*(tilePx + gapPx);
+    return { x, y };
+  }
+
+  function getCellFromPoint(clientX, clientY){
+    const rect = canvas.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+
+    const innerX = x - padPx;
+    const innerY = y - padPx;
+    if (innerX < 0 || innerY < 0) return null;
+
+    const step = tilePx + gapPx;
+    const c = Math.floor(innerX / step);
+    const r = Math.floor(innerY / step);
+
+    const withinX = (innerX % step) <= tilePx;
+    const withinY = (innerY % step) <= tilePx;
+
+    if (!withinX || !withinY) return null;
+    if (!inBounds(r,c)) return null;
+    return { r, c };
+  }
+
+  // =========================
+  // Animation state per tile id
+  // =========================
+  // animMap: id -> {x,y, tx,ty, scale, tScale, alpha, tAlpha, shake, tShake, clearingUntil}
+  const animMap = new Map();
+  let raf = 0;
+  let lastT = 0;
+
+  function ensureAnimForCell(cell, r, c){
+    if (!cell) return;
+    let a = animMap.get(cell.id);
+    const {x,y} = cellToXY(r,c);
+    if (!a){
+      a = {
+        x, y, tx: x, ty: y,
+        scale: 1, tScale: 1,
+        alpha: 1, tAlpha: 1,
+        shake: 0, tShake: 0,
+        clearingUntil: 0,
+      };
+      animMap.set(cell.id, a);
+    } else {
+      a.tx = x;
+      a.ty = y;
+    }
+  }
+
+  function syncAnimTargetsFromBoard(){
+    // Ensure every current cell has anim state, and target positions are correct
+    for (let r=0; r<ROWS; r++){
+      for (let c=0; c<COLS; c++){
+        const cell = board[r]?.[c];
+        if (cell) ensureAnimForCell(cell, r, c);
+      }
+    }
+  }
+
+  function stepAnim(dt){
+    // Exponential smoothing toward targets
+    const dropK = 1 - Math.exp(-DROP_EASE * dt);
+    const swapK = 1 - Math.exp(-SWAP_EASE * dt);
+    const clearK = 1 - Math.exp(-CLEAR_EASE * dt);
+
+    for (const a of animMap.values()){
+      // position (swap and drop both use same smoothing; we blend by distance)
+      const dx = a.tx - a.x;
+      const dy = a.ty - a.y;
+      const dist = Math.hypot(dx, dy);
+
+      const k = dist > (tilePx*0.25) ? swapK : dropK;
+      a.x += dx * k;
+      a.y += dy * k;
+
+      // scale/alpha
+      a.scale += (a.tScale - a.scale) * clearK;
+      a.alpha += (a.tAlpha - a.alpha) * clearK;
+
+      // shake
+      a.shake += (a.tShake - a.shake) * clearK;
+      a.tShake *= 0.85;
+    }
+  }
+
+  // =========================
+  // Procedural drawing (sprites later)
+  // =========================
+  function drawBoardPanel(){
+    // board background panel with inset + glow
+    const w = boardPx;
+    const h = boardPx;
+
+    // panel
+    ctx.save();
+    ctx.translate(0, 0);
+
+    // subtle outer glow
+    ctx.shadowColor = 'rgba(140, 90, 255, 0.15)';
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = 'rgba(20, 18, 30, 0.92)';
+    roundRect(ctx, 0, 0, w, h, 16);
+    ctx.fill();
+
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+    ctx.lineWidth = 2;
+    roundRect(ctx, 1, 1, w-2, h-2, 15);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function roundRect(c, x, y, w, h, r){
+    const rr = Math.min(r, w*0.5, h*0.5);
+    c.beginPath();
+    c.moveTo(x+rr, y);
+    c.arcTo(x+w, y, x+w, y+h, rr);
+    c.arcTo(x+w, y+h, x, y+h, rr);
+    c.arcTo(x, y+h, x, y, rr);
+    c.arcTo(x, y, x+w, y, rr);
+    c.closePath();
+  }
+
+  function drawGem(cell, x, y, size, alpha, selectedOn=false, hintOn=false){
+    const col = (cell.special === SPECIAL.CARGO) ? {a:'#ff9f2c', b:'#ffe46b'} : COLORS[cell.color];
+    const r = size * 0.22;
+    const inset = size * 0.10;
+
+    // shadow (centered, deterministic)
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.filter = 'blur(2px)';
+    roundRect(ctx, x+size*0.18, y+size*0.20, size*0.64, size*0.64, r);
+    ctx.fill();
+    ctx.filter = 'none';
+    ctx.restore();
+
+    // gem body gradient with top-left highlight
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    const gx = x, gy = y;
+    const grad = ctx.createLinearGradient(gx + size*0.15, gy + size*0.15, gx + size*0.85, gy + size*0.85);
+    grad.addColorStop(0, col.b);
+    grad.addColorStop(1, col.a);
+
+    roundRect(ctx, x, y, size, size, r);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // inner faceted highlight (top-left only)
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.55;
+    const hGrad = ctx.createLinearGradient(gx + size*0.10, gy + size*0.10, gx + size*0.55, gy + size*0.55);
+    hGrad.addColorStop(0, 'rgba(255,255,255,0.85)');
+    hGrad.addColorStop(1, 'rgba(255,255,255,0)');
+    roundRect(ctx, x+inset, y+inset, size-inset*2, size-inset*2, r*0.75);
+    ctx.fillStyle = hGrad;
+    ctx.fill();
+    ctx.restore();
+
+    // rim stroke
+    ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+    ctx.lineWidth = 2;
+    roundRect(ctx, x+1, y+1, size-2, size-2, r);
+    ctx.stroke();
+
+    // special overlays
+    if (cell.special === SPECIAL.STRIPED_H) drawStripes(x, y, size, true, alpha);
+    if (cell.special === SPECIAL.STRIPED_V) drawStripes(x, y, size, false, alpha);
+    if (cell.special === SPECIAL.WRAPPED) drawWrapped(x, y, size, alpha);
+    if (cell.special === SPECIAL.BOMB) drawBomb(x, y, size, alpha);
+    if (cell.special === SPECIAL.CARGO) drawCargo(x, y, size, alpha);
+
+    // selection / hint glow
+    if (selectedOn){
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.shadowColor = rgba(col.b, 0.85);
+      ctx.shadowBlur = 18;
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = 3;
+      roundRect(ctx, x+2, y+2, size-4, size-4, r);
+      ctx.stroke();
+      ctx.restore();
+    } else if (hintOn){
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.shadowColor = 'rgba(255,255,255,0.65)';
+      ctx.shadowBlur = 14;
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+      ctx.lineWidth = 3;
+      roundRect(ctx, x+3, y+3, size-6, size-6, r);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  function drawStripes(x, y, size, horizontal, alpha){
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.95;
+    ctx.lineWidth = Math.max(3, size * 0.10);
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.shadowColor = 'rgba(255,255,255,0.35)';
+    ctx.shadowBlur = 10;
+
+    const pad = size * 0.18;
+    const n = 3;
+    for (let i=0; i<n; i++){
+      const t = (i+1)/(n+1);
+      if (horizontal){
+        const yy = y + lerp(pad, size-pad, t);
+        ctx.beginPath();
+        ctx.moveTo(x+pad, yy);
+        ctx.lineTo(x+size-pad, yy);
+        ctx.stroke();
+      } else {
+        const xx = x + lerp(pad, size-pad, t);
+        ctx.beginPath();
+        ctx.moveTo(xx, y+pad);
+        ctx.lineTo(xx, y+size-pad);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawWrapped(x, y, size, alpha){
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.95;
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.lineWidth = Math.max(2, size*0.06);
+    ctx.shadowColor = 'rgba(255,255,255,0.35)';
+    ctx.shadowBlur = 12;
+
+    const r = size * 0.18;
+    roundRect(ctx, x+size*0.16, y+size*0.30, size*0.68, size*0.40, r);
+    ctx.stroke();
+
+    roundRect(ctx, x+size*0.30, y+size*0.16, size*0.40, size*0.68, r);
+    ctx.stroke();
+
+    // tiny sparkles (top-left only)
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.beginPath();
+    ctx.arc(x+size*0.26, y+size*0.22, size*0.04, 0, Math.PI*2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.beginPath();
+    ctx.arc(x+size*0.38, y+size*0.18, size*0.025, 0, Math.PI*2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawBomb(x, y, size, alpha){
+    // prismatic core (placeholder)
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // dark orb
+    ctx.fillStyle = 'rgba(15,12,20,0.85)';
+    ctx.shadowColor = 'rgba(255,255,255,0.18)';
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.arc(x+size*0.5, y+size*0.5, size*0.26, 0, Math.PI*2);
+    ctx.fill();
+
+    // sprinkles
+    ctx.shadowBlur = 0;
+    const spr = [
+      'rgba(255,79,163,0.9)','rgba(46,232,255,0.9)','rgba(69,255,154,0.9)',
+      'rgba(255,216,74,0.9)','rgba(177,92,255,0.9)','rgba(255,91,91,0.9)'
+    ];
+    for (let i=0; i<22; i++){
+      ctx.fillStyle = spr[i % spr.length];
+      const ang = (i/22)*Math.PI*2;
+      const rr = size*0.20 + (i%3)*size*0.01;
+      const px = x + size*0.5 + Math.cos(ang)*rr*0.75;
+      const py = y + size*0.5 + Math.sin(ang)*rr*0.75;
+      ctx.beginPath();
+      ctx.arc(px, py, size*0.018, 0, Math.PI*2);
+      ctx.fill();
+    }
+
+    // highlight (top-left)
+    const h = ctx.createRadialGradient(x+size*0.38, y+size*0.36, size*0.02, x+size*0.38, y+size*0.36, size*0.22);
+    h.addColorStop(0, 'rgba(255,255,255,0.75)');
+    h.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = h;
+    ctx.beginPath();
+    ctx.arc(x+size*0.5, y+size*0.5, size*0.26, 0, Math.PI*2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawCargo(x, y, size, alpha){
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    ctx.lineWidth = 2;
+    ctx.shadowColor = 'rgba(255,200,80,0.30)';
+    ctx.shadowBlur = 18;
+
+    // embossed sigil
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(255,255,255,0.25)';
+    ctx.beginPath();
+    ctx.moveTo(x+size*0.50, y+size*0.22);
+    ctx.lineTo(x+size*0.58, y+size*0.42);
+    ctx.lineTo(x+size*0.80, y+size*0.44);
+    ctx.lineTo(x+size*0.62, y+size*0.56);
+    ctx.lineTo(x+size*0.68, y+size*0.78);
+    ctx.lineTo(x+size*0.50, y+size*0.66);
+    ctx.lineTo(x+size*0.32, y+size*0.78);
+    ctx.lineTo(x+size*0.38, y+size*0.56);
+    ctx.lineTo(x+size*0.20, y+size*0.44);
+    ctx.lineTo(x+size*0.42, y+size*0.42);
+    ctx.closePath();
+    ctx.fill();
+
+    roundRect(ctx, x+2, y+2, size-4, size-4, size*0.22);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // =========================
+  // Render loop
+  // =========================
+  const hintSet = new Set(); // stores "r,c" for hint highlight
+
+  function renderFrame(){
+    if (!ctx || !canvas) return;
+
+    // clear
+    ctx.clearRect(0, 0, canvas.width / DPR, canvas.height / DPR);
+
+    // draw board panel at (0,0) inside canvas
+    drawBoardPanel();
+
+    // draw tiles
+    for (let r=0; r<ROWS; r++){
+      for (let c=0; c<COLS; c++){
+        const cell = board[r]?.[c];
+        if (!cell) continue;
+
+        const a = animMap.get(cell.id);
+        const px = a ? a.x : cellToXY(r,c).x;
+        const py = a ? a.y : cellToXY(r,c).y;
+        const sc = a ? a.scale : 1;
+        const al = a ? a.alpha : 1;
+        const sh = a ? a.shake : 0;
+
+        const k = `${r},${c}`;
+        const isSel = selected && selected.r === r && selected.c === c;
+        const isHint = hintSet.has(k);
+
+        ctx.save();
+        // shake
+        if (sh !== 0){
+          const sx = (Math.random()*2 - 1) * sh;
+          const sy = (Math.random()*2 - 1) * sh;
+          ctx.translate(sx, sy);
+        }
+        // scale around center
+        const cx = px + tilePx*0.5;
+        const cy = py + tilePx*0.5;
+        ctx.translate(cx, cy);
+        ctx.scale(sc, sc);
+        ctx.translate(-cx, -cy);
+
+        drawGem(cell, px, py, tilePx, al, isSel, isHint);
+        ctx.restore();
+      }
+    }
+  }
+
+  function tick(t){
+    if (!lastT) lastT = t;
+    const dt = clamp((t - lastT) / 1000, 0, 0.05);
+    lastT = t;
+
+    stepAnim(dt);
+    renderFrame();
+
+    raf = requestAnimationFrame(tick);
+  }
+
+  function startRAF(){
+    stopRAF();
+    lastT = 0;
+    raf = requestAnimationFrame(tick);
+  }
+
+  function stopRAF(){
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+  }
+
+  // =========================
+  // Board bootstrap (temporary)
+  // =========================
+  function generateBoardPlaceholder(){
+    board = Array.from({length: ROWS}, ()=>Array(COLS).fill(null));
+    for (let r=0; r<ROWS; r++){
+      for (let c=0; c<COLS; c++){
+        board[r][c] = makeCell(randColor(), SPECIAL.NONE);
+      }
+    }
+    // one cargo for visual
+    board[0][Math.floor(Math.random()*COLS)] = makeCell(0, SPECIAL.CARGO);
+    syncAnimTargetsFromBoard();
+  }
+
+  // =========================
+  // Init
+  // =========================
+  function init(opts){
+    ui = opts || {};
+    boardWrap = document.getElementById(ui.boardWrapId || 'boardWrap');
+    toastEl = document.getElementById(ui.toastId || 'toast');
+    srAnnounce = document.getElementById(ui.srId || 'srAnnounce');
+    scoreEl = document.getElementById(ui.scoreId || 'myScore');
+    comboEl = document.getElementById(ui.comboId || 'comboLabel');
+    swapsEl = document.getElementById(ui.swapsId || 'swapsLabel');
+
+    // We expect the "board" element id to now be a <canvas>.
+    // If it's a div, we replace it with a canvas to keep your HTML mostly unchanged.
+    const boardNode = document.getElementById(ui.boardId || 'board');
+    if (!boardNode) throw new Error('Missing board element');
+
+    if (boardNode.tagName.toLowerCase() === 'canvas'){
+      canvas = boardNode;
+    } else {
+      const cv = document.createElement('canvas');
+      cv.id = boardNode.id;
+      cv.className = boardNode.className; // keep styling hooks
+      cv.setAttribute('aria-label', 'Match-3 board');
+      cv.setAttribute('role', 'application');
+      boardNode.replaceWith(cv);
+      canvas = cv;
+    }
+
+    ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
+
+    // Make canvas fill the board panel area (CSS should already size it)
+    clampTileSize();
+    resizeCanvasToFit();
+
+    // placeholder board (Part 2 will replace with your no-pre-match generator + rules)
+    generateBoardPlaceholder();
+
+    // HUD
+    setScore(0);
+    setSwaps(0);
+    setCombo(1);
+
+    // resize listeners
+    let resizeTimer = null;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        clampTileSize();
+        resizeCanvasToFit();
+      }, 120);
+    });
+
+    startRAF();
+    locked = true; // multiplayer controls unlocks later
+  }
+
+  // =========================
+  // Public API (same surface)
+  // =========================
+  function startNewRound(){
+    hintSet.clear();
+    clearSelection();
+    busy = false;
+    locked = false;
+
+    setScore(0);
+    setSwaps(0);
+    setCombo(1);
+
+    // Part 2 will use real generator; for now regen placeholder
+    animMap.clear();
+    generateBoardPlaceholder();
+    syncAnimTargetsFromBoard();
+  }
+
+  function setLocked(isLocked){
+    locked = !!isLocked;
+    if (locked){
+      hintSet.clear();
+      clearSelection();
+    }
+  }
+
+  function showHint(){
+    // Part 3 will implement real hint logic; for now just flash two random cells
+    hintSet.clear();
+    const a = { r: Math.floor(Math.random()*ROWS), c: Math.floor(Math.random()*COLS) };
+    const b = { r: a.r, c: clamp(a.c+1, 0, COLS-1) };
+    hintSet.add(`${a.r},${a.c}`);
+    hintSet.add(`${b.r},${b.c}`);
+    toast('Hint highlighted!');
+    beep(740, 0.05, 'triangle', 0.04);
+    setTimeout(()=>hintSet.clear(), 900);
+  }
+
+  function setSoundEnabled(on){
+    soundOn = !!on;
+    if (soundOn) ensureAudio();
+  }
+
+  function getScore(){ return score; }
+  function getSwaps(){ return swaps; }
+
+  function onScoreChange(fn){ onScore = typeof fn === 'function' ? fn : ()=>{}; }
+  function onSwapsChange(fn){ onSwaps = typeof fn === 'function' ? fn : ()=>{}; }
+  function onComboChange(fn){ onCombo = typeof fn === 'function' ? fn : ()=>{}; }
+
+  window.ColorSwapGame = {
+    init,
+    startNewRound,
+    setLocked,
+    showHint,
+    setSoundEnabled,
+    getScore,
+    getSwaps,
+    onScoreChange,
+    onSwapsChange,
+    onComboChange,
+    clampTileSize,
+  };
+})();
+
+/* game.js (Canvas upgrade) - Part 2/3
+   Paste this into the SAME IIFE from Part 1, replacing the placeholder board logic
+   and adding the core rules/combos/cascades. Part 3 will add pointer drag + tap swap input.
+*/
+
+  // =========================
+  // Candy Crush special helpers (logic)
+  // =========================
+  function isStriped(cell){ return cell.special === SPECIAL.STRIPED_H || cell.special === SPECIAL.STRIPED_V; }
+  function isWrapped(cell){ return cell.special === SPECIAL.WRAPPED; }
+  function isBomb(cell){ return cell.special === SPECIAL.BOMB; }
+  function isSpecial(cell){ return isStriped(cell) || isWrapped(cell) || isBomb(cell); }
+
+  function addRow(set, r){ for (let c=0; c<COLS; c++) set.add(`${r},${c}`); }
+  function addCol(set, c){ for (let r=0; r<ROWS; r++) set.add(`${r},${c}`); }
+  function add3x3(set, r, c){
+    for (let rr=r-1; rr<=r+1; rr++){
+      for (let cc=c-1; cc<=c+1; cc++){
+        if (inBounds(rr,cc)) set.add(`${rr},${cc}`);
+      }
+    }
+  }
+  function addWholeBoard(set){
+    for (let r=0; r<ROWS; r++){
+      for (let c=0; c<COLS; c++){
+        set.add(`${r},${c}`);
+      }
+    }
+  }
+  function randomStripedSpecial(){
+    return Math.random() < 0.5 ? SPECIAL.STRIPED_H : SPECIAL.STRIPED_V;
+  }
+
+  // =========================
+  // Replace Part 1 placeholder with real board generator
+  // =========================
+  function swapInBoard(a,b){
+    const t = board[a.r][a.c];
+    board[a.r][a.c] = board[b.r][b.c];
+    board[b.r][b.c] = t;
+  }
+
   function generateBoardNoMatches(){
     let tries = 0;
-    while (tries++ < 2000){
+    while (tries++ < 2500){
       const b = Array.from({length: ROWS}, ()=>Array(COLS).fill(null));
       for (let r=0; r<ROWS; r++){
         for (let c=0; c<COLS; c++){
           let col = randColor();
           let safety = 0;
-          while (safety++ < 25){
+          while (safety++ < 30){
             const left1 = (c>=1) ? b[r][c-1]?.color : null;
             const left2 = (c>=2) ? b[r][c-2]?.color : null;
             const up1 = (r>=1) ? b[r-1][c]?.color : null;
@@ -264,16 +830,18 @@
             if (!makesRow && !makesCol) break;
             col = randColor();
           }
-          b[r][c] = makeCell(col);
+          b[r][c] = makeCell(col, SPECIAL.NONE);
         }
       }
       board = b;
       if (findMatches().matches.size === 0 && hasValidMove()) return;
     }
+
+    // fallback (should be rare)
+    board = Array.from({length: ROWS}, ()=>Array.from({length: COLS}, ()=>makeCell(randColor(), SPECIAL.NONE)));
   }
 
   function spawnCargoAtTop(){
-    // cargo is NOT swappable; it only moves via gravity
     const c = Math.floor(Math.random() * COLS);
     board[0][c] = makeCell(0, SPECIAL.CARGO);
   }
@@ -282,7 +850,7 @@
     const matches = new Set();
     const groups = [];
 
-    // horizontal
+    // horizontal runs
     for (let r=0; r<ROWS; r++){
       let runStart = 0;
       for (let c=1; c<=COLS; c++){
@@ -303,7 +871,7 @@
             const cells = [];
             for (let k=runStart; k<c; k++){
               matches.add(`${r},${k}`);
-              cells.push({r,c:k});
+              cells.push({r, c:k});
             }
             groups.push({cells, dir:'h', len, color});
           }
@@ -312,7 +880,7 @@
       }
     }
 
-    // vertical
+    // vertical runs
     for (let c=0; c<COLS; c++){
       let runStart = 0;
       for (let r=1; r<=ROWS; r++){
@@ -333,7 +901,7 @@
             const cells = [];
             for (let k=runStart; k<r; k++){
               matches.add(`${k},${c}`);
-              cells.push({r:k,c});
+              cells.push({r:k, c});
             }
             groups.push({cells, dir:'v', len, color});
           }
@@ -345,12 +913,6 @@
     return { matches, groups };
   }
 
-  function swapInBoard(a,b){
-    const t = board[a.r][a.c];
-    board[a.r][a.c] = board[b.r][b.c];
-    board[b.r][b.c] = t;
-  }
-
   function hasValidMove(){
     for (let r=0; r<ROWS; r++){
       for (let c=0; c<COLS; c++){
@@ -359,13 +921,12 @@
         for (const b of neigh){
           if (!inBounds(b.r,b.c)) continue;
 
-          // disallow swaps involving cargo
           const A = board[a.r][a.c];
           const B = board[b.r][b.c];
           if (A.special === SPECIAL.CARGO) continue;
           if (B.special === SPECIAL.CARGO) continue;
 
-          // Candy Crush rule: swapping a special activates (valid move)
+          // Candy Crush: swapping a special is always a valid “move”
           if (isSpecial(A) || isSpecial(B)) return true;
 
           swapInBoard(a,b);
@@ -385,12 +946,12 @@
         const neighbors = [{r, c:c+1},{r:r+1, c},{r, c:c-1},{r:r-1, c}];
         for (const b of neighbors){
           if (!inBounds(b.r,b.c)) continue;
+
           const A = board[a.r][a.c];
           const B = board[b.r][b.c];
           if (A.special === SPECIAL.CARGO) continue;
           if (B.special === SPECIAL.CARGO) continue;
 
-          // Candy Crush rule: swapping a special activates (valid hint)
           if (isSpecial(A) || isSpecial(B)) return [a,b];
 
           swapInBoard(a,b);
@@ -403,10 +964,10 @@
     return null;
   }
 
-  // Adjusted: special placement always lands on the tile the player "dragged to" (swapB)
+  // Special creation placement: ALWAYS prefer the destination tile (swapB = dragged-to)
   function pickSpecialFromGroups(groups, swapA, swapB){
     const keyA = `${swapA.r},${swapA.c}`;
-    const keyB = `${swapB.r},${swapB.c}`; // destination of the dragged tile
+    const keyB = `${swapB.r},${swapB.c}`;
 
     const seen = new Map(); // key -> {h,v}
     for (const g of groups){
@@ -419,7 +980,7 @@
       }
     }
 
-    // T/L overlap -> wrapped (prefer keyB if it is an overlap)
+    // T/L overlap -> wrapped
     const overlaps = [];
     for (const [k,v] of seen.entries()){
       if (v.h && v.v) overlaps.push(k);
@@ -435,24 +996,26 @@
       return {r,c,special:SPECIAL.WRAPPED};
     }
 
-    // 5+ -> bomb (prefer keyB if it is in any match)
+    // 5+ -> bomb
     const five = groups.find(g=>g.len>=5);
     if (five){
+      const mid = five.cells[Math.floor(five.cells.length/2)];
       const placeKey =
         (seen.has(keyB) ? keyB :
           (seen.has(keyA) ? keyA :
-            `${five.cells[Math.floor(five.cells.length/2)].r},${five.cells[Math.floor(five.cells.length/2)].c}`));
+            `${mid.r},${mid.c}`));
       const [r,c] = placeKey.split(',').map(Number);
       return {r,c,special:SPECIAL.BOMB};
     }
 
-    // 4 -> striped in direction (prefer keyB if it is in match)
+    // 4 -> striped (directional)
     const four = groups.find(g=>g.len===4);
     if (four){
+      const fallback = four.cells[1];
       const placeKey =
         (seen.has(keyB) ? keyB :
           (seen.has(keyA) ? keyA :
-            `${four.cells[1].r},${four.cells[1].c}`));
+            `${fallback.r},${fallback.c}`));
       const [r,c] = placeKey.split(',').map(Number);
       return {r,c,special: (four.dir==='h' ? SPECIAL.STRIPED_H : SPECIAL.STRIPED_V)};
     }
@@ -460,12 +1023,13 @@
     return null;
   }
 
-  // Candy Crush special swap combos (resolved immediately after swap)
+  // =========================
+  // Candy Crush special swaps
+  // =========================
   function buildSpecialSwapClear(a, b){
     const A = board[a.r][a.c];
     const B = board[b.r][b.c];
     if (!A || !B) return null;
-
     if (A.special === SPECIAL.CARGO || B.special === SPECIAL.CARGO) return null;
 
     const clear = new Set();
@@ -477,7 +1041,6 @@
     const aBomb = isBomb(A);
     const bBomb = isBomb(B);
 
-    // Bomb + Bomb => clear whole board
     if (aBomb && bBomb){
       addWholeBoard(clear);
       clear.add(`${a.r},${a.c}`);
@@ -485,13 +1048,11 @@
       return { clear, type: 'bomb+bomb' };
     }
 
-    // Bomb + anything => CC rules
     if (aBomb || bBomb){
       const bombPos = aBomb ? a : b;
       const otherPos = aBomb ? b : a;
       const otherCell = aBomb ? B : A;
 
-      // Bomb + striped => convert all of that color into striped and fire
       if (isStriped(otherCell)){
         const color = otherCell.color;
         for (let r=0; r<ROWS; r++){
@@ -509,7 +1070,6 @@
         return { clear, type: 'bomb+striped' };
       }
 
-      // Bomb + wrapped => convert all of that color into wrapped and fire
       if (isWrapped(otherCell)){
         const color = otherCell.color;
         for (let r=0; r<ROWS; r++){
@@ -527,7 +1087,7 @@
         return { clear, type: 'bomb+wrapped' };
       }
 
-      // Bomb + normal => clear all of that color
+      // bomb + normal color
       const color = otherCell.color;
       for (let r=0; r<ROWS; r++){
         for (let c=0; c<COLS; c++){
@@ -541,7 +1101,6 @@
       return { clear, type: 'bomb+color' };
     }
 
-    // Striped + Striped => cross clears through both
     if (aStriped && bStriped){
       addRow(clear, a.r);
       addCol(clear, a.c);
@@ -552,7 +1111,6 @@
       return { clear, type: 'striped+striped' };
     }
 
-    // Wrapped + Wrapped => bigger blast (we do 5x5 around both)
     if (aWrapped && bWrapped){
       for (let rr=a.r-2; rr<=a.r+2; rr++){
         for (let cc=a.c-2; cc<=a.c+2; cc++){
@@ -569,7 +1127,6 @@
       return { clear, type: 'wrapped+wrapped' };
     }
 
-    // Striped + Wrapped => 3 rows + 3 cols centered on the wrapped (or the striped if wrapped missing)
     if ((aStriped && bWrapped) || (aWrapped && bStriped)){
       const center = bWrapped ? b : a;
       for (let dr=-1; dr<=1; dr++){
@@ -588,31 +1145,26 @@
     return null;
   }
 
-  // Single-special activation swap (striped/wrapped/bomb swapped with normal triggers)
   function buildSingleSpecialSwapClear(a, b){
     const A = board[a.r][a.c];
     const B = board[b.r][b.c];
     if (!A || !B) return null;
-
     if (A.special === SPECIAL.CARGO || B.special === SPECIAL.CARGO) return null;
-
-    // special+special handled elsewhere
     if (isSpecial(A) && isSpecial(B)) return null;
 
-    // If one is special, firing it is always a valid swap in Candy Crush
     if (isSpecial(A) || isSpecial(B)){
       const clear = new Set();
       clear.add(`${a.r},${a.c}`);
       clear.add(`${b.r},${b.c}`);
       return { clear, type: 'single-special' };
     }
-
     return null;
   }
 
+  // =========================
+  // Special expansion on clear (wrapped double blast)
+  // =========================
   function expandSpecialClear(clearSet){
-    // If a special is being cleared, expand its effect.
-    // Candy Crush-style: wrapped explodes twice.
     let changed = true;
     const wrappedBlasts = [];
 
@@ -661,94 +1213,55 @@
     }
   }
 
-  async function animateSwap(a,b){
-    const elA = tiles[a.r][a.c];
-    const elB = tiles[b.r][b.c];
+  // =========================
+  // Canvas-friendly animation helpers
+  // =========================
+  function setAnimInstantToTargets(){
+    // Snap all anim positions to their current targets (useful for resets)
+    syncAnimTargetsFromBoard();
+    for (const cell of iterCells()){
+      const a = animMap.get(cell.id);
+      if (!a) continue;
+      a.x = a.tx; a.y = a.ty;
+      a.scale = a.tScale = 1;
+      a.alpha = a.tAlpha = 1;
+      a.shake = a.tShake = 0;
+    }
+  }
 
-    const dx = b.c - a.c;
-    const dy = b.r - a.r;
+  function* iterCells(){
+    for (let r=0; r<ROWS; r++){
+      for (let c=0; c<COLS; c++){
+        const cell = board[r]?.[c];
+        if (cell) yield cell;
+      }
+    }
+  }
 
-    const tilePx = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tile')) || 40;
-    const gapPx  = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gap')) || 7;
-    const stepX = dx * (tilePx + gapPx);
-    const stepY = dy * (tilePx + gapPx);
+  async function animateSwapCanvas(a, b){
+    // Tween tiles by swapping their target positions briefly, then snap via board sync.
+    const A = board[a.r][a.c];
+    const B = board[b.r][b.c];
+    if (!A || !B) return;
 
-    elA.style.transition = `transform ${SWAP_MS}ms ease`;
-    elB.style.transition = `transform ${SWAP_MS}ms ease`;
-    elA.style.transform = `translate3d(${stepX}px, ${stepY}px, 0)`;
-    elB.style.transform = `translate3d(${-stepX}px, ${-stepY}px, 0)`;
+    ensureAnimForCell(A, a.r, a.c);
+    ensureAnimForCell(B, b.r, b.c);
+
+    const animA = animMap.get(A.id);
+    const animB = animMap.get(B.id);
+
+    // swap targets pre-swap for animation feel
+    const posA = cellToXY(a.r, a.c);
+    const posB = cellToXY(b.r, b.c);
+
+    animA.tx = posB.x; animA.ty = posB.y;
+    animB.tx = posA.x; animB.ty = posA.y;
 
     await sleep(SWAP_MS);
-
-    elA.style.transition = '';
-    elB.style.transition = '';
-    elA.style.transform = 'translate3d(0,0,0)';
-    elB.style.transform = 'translate3d(0,0,0)';
-  }
-
-  async function animateDrop(moves){
-    const tilePx = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tile')) || 40;
-    const gapPx  = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gap')) || 7;
-
-    for (const m of moves){
-      const dest = tiles[m.toR][m.c];
-      const delta = (m.fromR - m.toR) * (tilePx + gapPx);
-      dest.style.transition = '';
-      dest.style.transform = `translate3d(0, ${delta}px, 0)`;
-    }
-
-    boardEl.getBoundingClientRect();
-
-    for (const m of moves){
-      const dest = tiles[m.toR][m.c];
-      dest.style.transition = `transform ${DROP_MS}ms ease`;
-      dest.style.transform = 'translate3d(0,0,0)';
-    }
-
-    await sleep(DROP_MS);
-
-    for (const m of moves){
-      tiles[m.toR][m.c].style.transition = '';
-    }
-  }
-
-  async function clearMatches(clearSet){
-    if (clearSet.size === 0) return 0;
-
-    expandSpecialClear(clearSet);
-
-    // animate
-    for (const key of clearSet){
-      const [r,c] = key.split(',').map(Number);
-      tiles[r][c].classList.add('clearing');
-    }
-
-    const cleared = clearSet.size;
-    const base = cleared * BASE_POINTS_PER_TILE;
-    const points = Math.round(base * comboMult);
-    setScore(score + points);
-    sScore();
-
-    await sleep(190);
-
-    // apply
-    for (const key of clearSet){
-      const [r,c] = key.split(',').map(Number);
-      const cell = board[r][c];
-      if (!cell) continue;
-
-      // cargo does not clear from matches/specials
-      if (cell.special === SPECIAL.CARGO) continue;
-
-      board[r][c] = null;
-    }
-
-    toast(`+${points}`);
-    return cleared;
   }
 
   function dropTiles(){
-    const moves = [];
+    const movedIds = [];
     for (let c=0; c<COLS; c++){
       let write = ROWS - 1;
       for (let r=ROWS-1; r>=0; r--){
@@ -756,13 +1269,13 @@
           if (write !== r){
             board[write][c] = board[r][c];
             board[r][c] = null;
-            moves.push({fromR:r, toR:write, c});
+            movedIds.push(board[write][c].id);
           }
           write--;
         }
       }
     }
-    return moves;
+    return movedIds;
   }
 
   function refillTiles(){
@@ -770,13 +1283,93 @@
       for (let c=0; c<COLS; c++){
         if (board[r][c] === null){
           board[r][c] = makeCell(randColor(), SPECIAL.NONE);
+          // spawn new tiles slightly above their target (nice drop-in)
+          ensureAnimForCell(board[r][c], r, c);
+          const a = animMap.get(board[r][c].id);
+          if (a){
+            a.y = a.ty - (tilePx + gapPx) * 2.2;
+            a.x = a.tx;
+          }
         }
       }
     }
   }
 
+  async function animateDropCanvas(){
+    // Just wait while the smoothing brings tiles to targets
+    syncAnimTargetsFromBoard();
+    await sleep(DROP_MS);
+  }
+
+  async function animateClearCanvas(keys){
+    // Pop: scale up slightly then fade/shrink
+    const t0 = performance.now();
+    for (const key of keys){
+      const [r,c] = key.split(',').map(Number);
+      const cell = board[r]?.[c];
+      if (!cell) continue;
+      if (cell.special === SPECIAL.CARGO) continue;
+
+      ensureAnimForCell(cell, r, c);
+      const a = animMap.get(cell.id);
+      if (!a) continue;
+      a.tScale = 1.12;
+      a.tAlpha = 0.0;
+      a.tShake = Math.max(a.tShake, 1.2);
+    }
+
+    // small delay then shrink
+    await sleep(Math.floor(CLEAR_MS * 0.45));
+    for (const key of keys){
+      const [r,c] = key.split(',').map(Number);
+      const cell = board[r]?.[c];
+      if (!cell) continue;
+      if (cell.special === SPECIAL.CARGO) continue;
+      const a = animMap.get(cell.id);
+      if (!a) continue;
+      a.tScale = 0.55;
+    }
+
+    // finish
+    const elapsed = performance.now() - t0;
+    const remain = Math.max(0, CLEAR_MS - elapsed);
+    await sleep(remain);
+  }
+
+  // =========================
+  // Clearing / scoring / cascades (logic stays the same)
+  // =========================
+  async function clearMatches(clearSet){
+    if (clearSet.size === 0) return 0;
+
+    expandSpecialClear(clearSet);
+
+    // animate pop/fade
+    await animateClearCanvas(clearSet);
+
+    const cleared = clearSet.size;
+    const base = cleared * BASE_POINTS_PER_TILE;
+    const points = Math.round(base * comboMult);
+    setScore(score + points);
+    sScore();
+
+    // apply to board (cargo does not clear)
+    for (const key of clearSet){
+      const [r,c] = key.split(',').map(Number);
+      const cell = board[r]?.[c];
+      if (!cell) continue;
+      if (cell.special === SPECIAL.CARGO) continue;
+
+      // remove anim state too
+      animMap.delete(cell.id);
+      board[r][c] = null;
+    }
+
+    toast(`+${points}`);
+    return cleared;
+  }
+
   function checkCargoBottom(){
-    // if cargo reaches bottom row, award bonus and remove it
     for (let c=0; c<COLS; c++){
       const cell = board[ROWS-1][c];
       if (cell && cell.special === SPECIAL.CARGO){
@@ -784,6 +1377,8 @@
         setScore(score + bonus);
         toast(`Cargo delivered! +${bonus}`);
         beep(780, 0.06, 'triangle', 0.05);
+
+        animMap.delete(cell.id);
         board[ROWS-1][c] = null;
         return true;
       }
@@ -802,17 +1397,18 @@
       cascadeCount++;
       setCombo(1 + (cascadeCount - 1) * COMBO_BONUS_STEP);
 
-      // create special only on first cascade after player swap
+      // Create special only on first cascade after player swap
       if (cascadeCount === 1 && swapA && swapB){
         const placement = pickSpecialFromGroups(groups, swapA, swapB);
         if (placement){
           const k = `${placement.r},${placement.c}`;
-          if (matches.has(k) && board[placement.r][placement.c].special !== SPECIAL.CARGO){
+          const cell = board[placement.r][placement.c];
+          if (matches.has(k) && cell && cell.special !== SPECIAL.CARGO){
             matches.delete(k);
-            board[placement.r][placement.c].special = placement.special;
+            cell.special = placement.special;
 
             toast(
-              placement.special === SPECIAL.BOMB ? 'Color Bomb!' :
+              placement.special === SPECIAL.BOMB ? 'Prism Core!' :
               placement.special === SPECIAL.WRAPPED ? 'Wrapped!' :
               placement.special === SPECIAL.STRIPED_H ? 'Striped Row!' :
               'Striped Col!'
@@ -824,152 +1420,114 @@
 
       await clearMatches(matches);
 
-      const moves = dropTiles();
+      dropTiles();
       refillTiles();
-      render();
-      await animateDrop(moves);
+      syncAnimTargetsFromBoard();
+      await animateDropCanvas();
 
       if (checkCargoBottom()){
-        const moves2 = dropTiles();
+        dropTiles();
         refillTiles();
-        render();
-        await animateDrop(moves2);
+        syncAnimTargetsFromBoard();
+        await animateDropCanvas();
       }
 
       await sleep(CASCADE_PAUSE_MS);
     }
 
-    // if stuck, reshuffle board (keep score)
+    // reshuffle if stuck
     if (!hasValidMove()){
+      animMap.clear();
       generateBoardNoMatches();
-      render();
+      spawnCargoAtTop();
+      syncAnimTargetsFromBoard();
+      setAnimInstantToTargets();
       toast('Board refreshed!');
     }
 
     setCombo(1);
   }
 
-  async function trySwap(a,b){
-    if (busy || locked) return;
-    if (!isAdjacent(a,b)) return;
-
-    // disallow swapping cargo directly
-    if (board[a.r][a.c].special === SPECIAL.CARGO) return;
-    if (board[b.r][b.c].special === SPECIAL.CARGO) return;
-
-    busy = true;
-    sClick();
-
-    await animateSwap(a,b);
-    swapInBoard(a,b);
-
-    // Candy Crush: special+special swaps resolve immediately even if no normal match
-    const specialCombo = buildSpecialSwapClear(a,b);
-    if (specialCombo){
-      setSwaps(swaps + 1);
-      clearSelection();
-      render();
-
-      cascadeCount = 0;
-      setCombo(1);
-      cascadeCount++;
-      setCombo(1 + (cascadeCount - 1) * COMBO_BONUS_STEP);
-
-      await clearMatches(specialCombo.clear);
-
-      const moves = dropTiles();
-      refillTiles();
-      render();
-      await animateDrop(moves);
-
-      if (checkCargoBottom()){
-        const moves2 = dropTiles();
-        refillTiles();
-        render();
-        await animateDrop(moves2);
-      }
-
-      await resolveBoard(null, null);
-
-      busy = false;
-      return;
-    }
-
-    // Candy Crush: swapping a single special activates it (even if not creating a 3-match)
-    const singleSpecial = buildSingleSpecialSwapClear(a,b);
-    if (singleSpecial){
-      setSwaps(swaps + 1);
-      clearSelection();
-      render();
-
-      cascadeCount = 0;
-      setCombo(1);
-      cascadeCount++;
-      setCombo(1 + (cascadeCount - 1) * COMBO_BONUS_STEP);
-
-      await clearMatches(singleSpecial.clear);
-
-      const moves = dropTiles();
-      refillTiles();
-      render();
-      await animateDrop(moves);
-
-      if (checkCargoBottom()){
-        const moves2 = dropTiles();
-        refillTiles();
-        render();
-        await animateDrop(moves2);
-      }
-
-      await resolveBoard(null, null);
-
-      busy = false;
-      return;
-    }
-
-    // Otherwise: swap must create a match
-    const { matches } = findMatches();
-    if (matches.size === 0){
-      sBad();
-      toast('Swap must create a match.');
-      swapInBoard(a,b);
-      await animateSwap(a,b);
-      busy = false;
-      return;
-    }
-
-    setSwaps(swaps + 1);
+  // =========================
+  // IMPORTANT: Update Part 1 startNewRound to use real generator
+  // Replace the body of startNewRound() in Part 1 with this:
+  // =========================
+  /*
+  function startNewRound(){
+    hintSet.clear();
     clearSelection();
-    render();
-
-    await resolveBoard(a,b);
-
     busy = false;
+    locked = false;
+
+    setScore(0);
+    setSwaps(0);
+    setCombo(1);
+
+    animMap.clear();
+    generateBoardNoMatches();
+    spawnCargoAtTop();
+    syncAnimTargetsFromBoard();
+    setAnimInstantToTargets();
   }
+  */
 
-  function getCellFromPoint(clientX, clientY){
-    const rect = boardEl.getBoundingClientRect();
-    const x = clientX - rect.left;
-    const y = clientY - rect.top;
+  // =========================
+  // IMPORTANT: Update Part 1 showHint to use real hint logic
+  // Replace showHint() in Part 1 with this:
+  // =========================
+  /*
+  function showHint(){
+    if (busy || locked) return;
+    hintSet.clear();
+    const pair = findAnyValidMove();
+    if (!pair){
+      toast('No moves. Refreshing…');
+      animMap.clear();
+      generateBoardNoMatches();
+      spawnCargoAtTop();
+      syncAnimTargetsFromBoard();
+      setAnimInstantToTargets();
+      return;
+    }
+    const [a,b] = pair;
+    hintSet.add(`${a.r},${a.c}`);
+    hintSet.add(`${b.r},${b.c}`);
+    toast('Hint highlighted!');
+    beep(740, 0.05, 'triangle', 0.04);
+    setTimeout(()=>hintSet.clear(), 1000);
+  }
+  */
 
-    const tile = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tile')) || 40;
-    const gap  = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gap')) || 7;
-    const pad  = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--board-pad')) || 12;
+  // =========================
+  // IMPORTANT: Update Part 1 init() placeholder generator call
+  // Replace generateBoardPlaceholder(); with:
+  // =========================
+  /*
+    generateBoardNoMatches();
+    spawnCargoAtTop();
+    syncAnimTargetsFromBoard();
+    setAnimInstantToTargets();
+  */
 
-    const innerX = x - pad;
-    const innerY = y - pad;
-    if (innerX < 0 || innerY < 0) return null;
+/* game.js (Canvas upgrade) - Part 3/3
+   Input + swap execution glue.
+   Paste this into the SAME IIFE after Part 2 code.
+   Then apply the small “replace these functions” notes from Part 2 (startNewRound/showHint/init changes).
+*/
 
-    const step = tile + gap;
-    const c = Math.floor(innerX / step);
-    const r = Math.floor(innerY / step);
+  // =========================
+  // Drag / tap interaction (pointer events on canvas)
+  // =========================
+  const drag = {
+    active: false,
+    pointerId: null,
+    startCell: null,
+    startX: 0,
+    startY: 0,
+  };
 
-    const withinX = (innerX % step) <= tile;
-    const withinY = (innerY % step) <= tile;
-
-    if (!withinX || !withinY) return null;
-    if (!inBounds(r,c)) return null;
-    return {r,c};
+  function clearHints(){
+    hintSet.clear();
   }
 
   function onPointerDown(e){
@@ -986,26 +1544,28 @@
     drag.startCell = cell;
     drag.startX = e.clientX;
     drag.startY = e.clientY;
-    boardEl.setPointerCapture(e.pointerId);
+    canvas.setPointerCapture(e.pointerId);
 
-    // tap-select flow
+    // tap-select behavior
     if (!selected){
       selected = cell;
     } else {
       if (selected.r === cell.r && selected.c === cell.c){
         selected = null;
       } else if (isAdjacent(selected, cell)){
-        const a = selected;   // "dragged from"
-        const b = cell;       // "dragged to"
+        const a = selected;  // dragged-from
+        const b = cell;      // dragged-to
         selected = null;
-        render();
+        clearHints();
+        sClick();
         trySwap(a, b);
         return;
       } else {
         selected = cell;
       }
     }
-    render();
+
+    clearHints();
     sClick();
   }
 
@@ -1015,9 +1575,8 @@
 
     const dx = e.clientX - drag.startX;
     const dy = e.clientY - drag.startY;
-    const tile = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tile')) || 40;
-    const threshold = tile * 0.35;
 
+    const threshold = tilePx * 0.35;
     if (Math.abs(dx) < threshold && Math.abs(dy) < threshold) return;
 
     let dir;
@@ -1027,16 +1586,17 @@
       dir = dy > 0 ? {dr:1, dc:0} : {dr:-1, dc:0};
     }
 
-    const a = drag.startCell; // "dragged from"
-    const b = { r: a.r + dir.dr, c: a.c + dir.dc }; // "dragged to"
-    if (!inBounds(b.r,b.c)) return;
+    const a = drag.startCell; // dragged from
+    const b = { r: a.r + dir.dr, c: a.c + dir.dc }; // dragged to
+    if (!inBounds(b.r, b.c)) return;
 
     drag.active = false;
     drag.pointerId = null;
 
     selected = null;
-    render();
-    trySwap(a,b);
+    clearHints();
+    sClick();
+    trySwap(a, b);
   }
 
   function onPointerUp(e){
@@ -1046,107 +1606,126 @@
     drag.pointerId = null;
   }
 
-  function clearHints(){
-    for (let r=0; r<ROWS; r++){
-      for (let c=0; c<COLS; c++){
-        tiles[r][c].classList.remove('hint');
-      }
-    }
-  }
-
-  function showHint(){
+  // =========================
+  // Swap execution (Candy Crush rules)
+  // =========================
+  async function trySwap(a, b){
     if (busy || locked) return;
-    clearHints();
-    const pair = findAnyValidMove();
-    if (!pair){
-      toast('No moves. Refreshing…');
-      generateBoardNoMatches();
-      render();
+    if (!isAdjacent(a,b)) return;
+
+    // disallow swapping cargo directly
+    if (board[a.r][a.c].special === SPECIAL.CARGO) return;
+    if (board[b.r][b.c].special === SPECIAL.CARGO) return;
+
+    busy = true;
+
+    // Animate swap visually BEFORE we commit logic (feels better)
+    await animateSwapCanvas(a, b);
+
+    // Commit swap in board state
+    swapInBoard(a, b);
+
+    // After swap, resync targets so tiles “land” in their new cells
+    syncAnimTargetsFromBoard();
+
+    // 1) Special + Special combos resolve immediately
+    const specialCombo = buildSpecialSwapClear(a, b);
+    if (specialCombo){
+      setSwaps(swaps + 1);
+      clearSelection();
+
+      cascadeCount = 0;
+      setCombo(1);
+      cascadeCount++;
+      setCombo(1 + (cascadeCount - 1) * COMBO_BONUS_STEP);
+
+      await clearMatches(specialCombo.clear);
+
+      dropTiles();
+      refillTiles();
+      syncAnimTargetsFromBoard();
+      await animateDropCanvas();
+
+      if (checkCargoBottom()){
+        dropTiles();
+        refillTiles();
+        syncAnimTargetsFromBoard();
+        await animateDropCanvas();
+      }
+
+      await resolveBoard(null, null);
+
+      busy = false;
       return;
     }
-    const [a,b] = pair;
-    tiles[a.r][a.c].classList.add('hint');
-    tiles[b.r][b.c].classList.add('hint');
-    toast('Hint highlighted!');
-    beep(740, 0.05, 'triangle', 0.04);
-    setTimeout(clearHints, 1000);
-  }
 
-  function init(opts){
-    ui = opts || {};
-    boardEl = document.getElementById(ui.boardId || 'board');
-    boardWrap = document.getElementById(ui.boardWrapId || 'boardWrap');
-    toastEl = document.getElementById(ui.toastId || 'toast');
-    srAnnounce = document.getElementById(ui.srId || 'srAnnounce');
-
-    scoreEl = document.getElementById(ui.scoreId || 'myScore');
-    comboEl = document.getElementById(ui.comboId || 'comboLabel');
-    swapsEl = document.getElementById(ui.swapsId || 'swapsLabel');
-
-    clampTileSize();
-    buildBoardDOM();
-
-    // start with a board but locked until round
-    generateBoardNoMatches();
-    spawnCargoAtTop();
-    render();
-    locked = true;
-
-    // resize
-    let resizeTimer = null;
-    window.addEventListener('resize', () => {
-      clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => { clampTileSize(); }, 120);
-    });
-  }
-
-  function startNewRound(){
-    clearHints();
-    clearSelection();
-    busy = false;
-    locked = false;
-
-    setScore(0);
-    setSwaps(0);
-    setCombo(1);
-
-    generateBoardNoMatches();
-    spawnCargoAtTop();
-    render();
-  }
-
-  function setLocked(isLocked){
-    locked = !!isLocked;
-    if (locked){
+    // 2) Single special activation swap (striped/wrapped/bomb with normal)
+    const singleSpecial = buildSingleSpecialSwapClear(a, b);
+    if (singleSpecial){
+      setSwaps(swaps + 1);
       clearSelection();
-      clearHints();
-      render();
+
+      cascadeCount = 0;
+      setCombo(1);
+      cascadeCount++;
+      setCombo(1 + (cascadeCount - 1) * COMBO_BONUS_STEP);
+
+      await clearMatches(singleSpecial.clear);
+
+      dropTiles();
+      refillTiles();
+      syncAnimTargetsFromBoard();
+      await animateDropCanvas();
+
+      if (checkCargoBottom()){
+        dropTiles();
+        refillTiles();
+        syncAnimTargetsFromBoard();
+        await animateDropCanvas();
+      }
+
+      await resolveBoard(null, null);
+
+      busy = false;
+      return;
     }
+
+    // 3) Normal swap must create a match
+    const { matches } = findMatches();
+    if (matches.size === 0){
+      sBad();
+      toast('Swap must create a match.');
+
+      // Swap back in logic
+      // animate back (using current positions)
+      await animateSwapCanvas(b, a);
+      swapInBoard(a, b);
+
+      syncAnimTargetsFromBoard();
+      busy = false;
+      return;
+    }
+
+    setSwaps(swaps + 1);
+    clearSelection();
+
+    // This matters: pass swapA/swapB so special placement prefers dragged-to tile (swapB)
+    await resolveBoard(a, b);
+
+    busy = false;
   }
 
-  function setSoundEnabled(on){
-    soundOn = !!on;
-    if (soundOn) ensureAudio();
-  }
+  // =========================
+  // Wire canvas events in init()
+  // Add these lines near the end of init() in Part 1:
+  // =========================
+  /*
+    canvas.addEventListener('pointerdown', onPointerDown, { passive:false });
+    canvas.addEventListener('pointermove', onPointerMove, { passive:false });
+    canvas.addEventListener('pointerup', onPointerUp, { passive:true });
+    canvas.addEventListener('pointercancel', onPointerUp, { passive:true });
+  */
 
-  function getScore(){ return score; }
-  function getSwaps(){ return swaps; }
-
-  function onScoreChange(fn){ onScore = typeof fn === 'function' ? fn : ()=>{}; }
-  function onSwapsChange(fn){ onSwaps = typeof fn === 'function' ? fn : ()=>{}; }
-  function onComboChange(fn){ onCombo = typeof fn === 'function' ? fn : ()=>{}; }
-
-  window.ColorSwapGame = {
-    init,
-    startNewRound,
-    setLocked,
-    showHint,
-    setSoundEnabled,
-    getScore,
-    getSwaps,
-    onScoreChange,
-    onSwapsChange,
-    onComboChange,
-    clampTileSize,
-  };
-})();
+  // =========================
+  // Also replace Part 1 placeholder board generator usage as noted in Part 2.
+  // =========================
