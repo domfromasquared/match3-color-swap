@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bandCore" x1="92" y1="92" x2="420" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="0.55" stop-color="#ffffff" stop-opacity="0.72"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.50"/>
+    </linearGradient>
+
+    <linearGradient id="bandGlow" x1="92" y1="92" x2="420" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.48"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.16"/>
+    </linearGradient>
+
+    <filter id="softGlow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="8" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <filter id="microShadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#000" flood-opacity="0.24"/>
+    </filter>
+
+    <clipPath id="clipInset">
+      <rect x="62" y="62" width="388" height="388" rx="94" ry="94"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#clipInset)">
+    <!-- glow bands -->
+    <g filter="url(#softGlow)" opacity="0.95">
+      <rect x="110" y="220" width="292" height="72" rx="36" fill="url(#bandGlow)"/>
+      <rect x="220" y="110" width="72" height="292" rx="36" fill="url(#bandGlow)"/>
+    </g>
+
+    <!-- core bands -->
+    <g filter="url(#microShadow)">
+      <rect x="124" y="234" width="264" height="44" rx="22" fill="url(#bandCore)"/>
+      <rect x="234" y="124" width="44" height="264" rx="22" fill="url(#bandCore)"/>
+    </g>
+
+    <!-- central “knot” -->
+    <g filter="url(#softGlow)" opacity="0.9">
+      <circle cx="256" cy="256" r="34" fill="url(#bandCore)"/>
+      <circle cx="256" cy="256" r="18" fill="#ffffff" opacity="0.65"/>
+    </g>
+
+    <!-- top-left specular glint -->
+    <g opacity="0.55" filter="url(#softGlow)">
+      <path d="M104 140 C150 108, 214 90, 262 94 C214 122, 162 154, 130 186 C118 170, 110 156, 104 140Z"
+            fill="#ffffff"/>
+    </g>
+  </g>
+</svg>

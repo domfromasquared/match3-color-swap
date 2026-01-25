@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="aura" cx="210" cy="190" r="260" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.55"/>
+      <stop offset="0.25" stop-color="#ffffff" stop-opacity="0.30"/>
+      <stop offset="0.55" stop-color="#ffffff" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+
+    <filter id="softGlow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="10" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <clipPath id="clipCircle">
+      <circle cx="256" cy="256" r="230"/>
+    </clipPath>
+  </defs>
+
+  <!-- soft aura -->
+  <g filter="url(#softGlow)">
+    <circle cx="256" cy="256" r="230" fill="url(#aura)"/>
+  </g>
+
+  <!-- subtle star glints (top-left biased) -->
+  <g clip-path="url(#clipCircle)" opacity="0.55">
+    <path d="M148 156 L170 156 M159 145 L159 167" stroke="#fff" stroke-width="6" stroke-linecap="round" filter="url(#softGlow)"/>
+    <path d="M210 120 L226 120 M218 112 L218 128" stroke="#fff" stroke-width="5" stroke-linecap="round" filter="url(#softGlow)"/>
+    <path d="M324 214 L346 214 M335 203 L335 225" stroke="#fff" stroke-width="5" stroke-linecap="round" filter="url(#softGlow)"/>
+    <path d="M292 330 L310 330 M301 322 L301 338" stroke="#fff" stroke-width="4" stroke-linecap="round" filter="url(#softGlow)" opacity="0.75"/>
+  </g>
+</svg>
