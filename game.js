@@ -1211,7 +1211,7 @@
           if (B.special === SPECIAL.CARGO) continue;
 
           // Candy Crush: swapping a special is always a valid “move”
-          if (isSpecial(A) || isSpecial(B)) return true;
+          if (isBomb(A) || isBomb(B)) return true;
 
           swapInBoard(a,b);
           const ok = findMatches().matches.size > 0;
@@ -1429,21 +1429,26 @@
     return null;
   }
 
-  function buildSingleSpecialSwapClear(a, b){
+    function buildSingleSpecialSwapClear(a, b){
     const A = board[a.r][a.c];
     const B = board[b.r][b.c];
     if (!A || !B) return null;
     if (A.special === SPECIAL.CARGO || B.special === SPECIAL.CARGO) return null;
     if (isSpecial(A) && isSpecial(B)) return null;
 
-    if (isSpecial(A) || isSpecial(B)){
+    // Only Color Bomb (BOMB) activates on a direct swap without a match.
+    // Striped/Wrapped must be triggered by being part of a real match clearSet
+    // or by another special expansion.
+    if (isBomb(A) || isBomb(B)){
       const clear = new Set();
       clear.add(`${a.r},${a.c}`);
       clear.add(`${b.r},${b.c}`);
-      return { clear, type: 'single-special' };
+      return { clear, type: 'single-bomb' };
     }
+
     return null;
   }
+
 
   // =========================
   // Special expansion on clear (wrapped double blast)
