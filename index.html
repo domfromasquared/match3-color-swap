@@ -1,0 +1,84 @@
+<!-- index.html -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>Color Swap Match-3</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app">
+    <div class="frame" role="application" aria-label="Color Swap Match-3 Game">
+      <header>
+        <h1>
+          Hi, welcome to Color Swap Match-3!
+          <span class="badge" id="statusBadge">Ready</span>
+        </h1>
+
+        <p class="reasoning">
+          Reasoning: Swap tiles to form matches of 3+ colors. Matches pop, tiles fall, and new tiles appear. Bigger matches create special items that clear more tiles and stack combos for bonus points. You can also drop the big “Cargo” item to the bottom for extra points.
+        </p>
+
+        <p class="rulesTitle">Rules</p>
+        <ul class="rules">
+          <li>Drag or tap two adjacent tiles to swap.</li>
+          <li>Swaps must create a match of 3+ or they swap back.</li>
+          <li>Make bigger matches to create special items (Striped, Wrapped, Color Bomb).</li>
+          <li>Chain reactions count as combos and score bonus points.</li>
+          <li>Drop the Cargo item to the bottom row for a big bonus.</li>
+          <li>You have a limited number of moves.</li>
+        </ul>
+      </header>
+
+      <div class="hud" aria-live="polite">
+        <div class="pill">
+          <strong>Score</strong>
+          <div class="val" id="scoreVal">0</div>
+        </div>
+        <div class="pill">
+          <strong>Moves</strong>
+          <div class="val" id="movesVal">30</div>
+        </div>
+        <div class="pill">
+          <strong>Combo</strong>
+          <div class="val" id="comboVal">x1</div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button class="secondary" id="newBtn" type="button">New Game</button>
+        <button class="warn" id="hintBtn" type="button">Hint</button>
+        <button class="good" id="soundBtn" type="button">Sound: On</button>
+      </div>
+
+      <p class="subnote" id="instructionLine">Drag a tile toward a neighbor to swap (or tap two adjacent tiles).</p>
+
+      <div class="boardCard">
+        <div class="boardGlow"></div>
+
+        <div class="boardWrap" id="boardWrap" aria-label="Game board wrap">
+          <div class="board" id="board" aria-label="Game board" role="grid"></div>
+        </div>
+
+        <div class="overlay" id="overlay" aria-modal="true" role="dialog">
+          <div class="modal">
+            <h2 id="endTitle">Game Over</h2>
+            <p id="endMsg">Nice run. Want another go?</p>
+            <div class="scoreline" id="finalScoreLine">Final Score: 0</div>
+            <div class="row">
+              <button class="good" id="playAgainBtn" type="button">Play Again</button>
+              <button class="secondary" id="closeOverlayBtn" type="button">Close</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="toast" id="toast" role="status" aria-live="polite"></div>
+        <span class="srOnly" id="srAnnounce" aria-live="polite"></span>
+      </div>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
