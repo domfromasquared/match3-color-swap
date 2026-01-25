@@ -2,1446 +2,244 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-  <title>Color Swap Match-3</title>
-  <style>
-    :root{
-      --bg0:#060710;
-      --bg1:#0a0d1f;
-
-      --text: rgba(255,255,255,.92);
-      --muted: rgba(255,255,255,.72);
-      --muted2: rgba(255,255,255,.60);
-
-      --good: #2de3a6;
-      --warn: #ffcc00;
-
-      --tile: 44px;
-      --gap: 8px;
-      --radius: 14px;
-      --board-pad: 14px;
-
-      --shadow: 0 14px 40px rgba(0,0,0,.55);
-      --shadow2: 0 8px 18px rgba(0,0,0,.45);
-
-      --ring: 0 0 0 2px rgba(255,255,255,.35), 0 0 0 6px rgba(130,180,255,.18), 0 0 18px rgba(150,210,255,.20);
-      --hintRing: 0 0 0 2px rgba(255,255,255,.30), 0 0 0 8px rgba(255,230,120,.16), 0 0 18px rgba(255,230,120,.28);
-    }
-
-    *{ box-sizing:border-box; }
-    html{ height:100%; -webkit-text-size-adjust:100%; }
-    body{
-      margin:0;
-      height:100%;
-      min-height: 100vh;
-      min-height: 100dvh;
-      background:
-        radial-gradient(1000px 800px at 50% -20%, rgba(120,160,255,.25), transparent 55%),
-        radial-gradient(900px 900px at 10% 20%, rgba(255,80,140,.15), transparent 55%),
-        radial-gradient(900px 900px at 90% 40%, rgba(50,235,180,.12), transparent 60%),
-        linear-gradient(180deg, var(--bg1), var(--bg0) 60%, #05050c);
-      color: var(--text);
-      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji","Segoe UI Emoji";
-      overflow:hidden;
-      touch-action: manipulation;
-    }
-
-    .app{
-      height: 100vh;
-      height: 100dvh;
-      width:100%;
-      display:flex;
-      align-items:stretch;
-      justify-content:center;
-      padding:
-        max(env(safe-area-inset-top), 10px)
-        12px
-        max(env(safe-area-inset-bottom), 10px)
-        12px;
-    }
-
-    .frame{
-      width:min(430px, 96vw);
-      height: 100%;
-      display:flex;
-      flex-direction:column;
-      gap: 10px;
-      min-height: 0;
-    }
-
-    /* ======= TOP BAR (replaces big header) ======= */
-    .topbar{
-      display:flex;
-      align-items:center;
-      justify-content:space-between;
-      gap: 10px;
-      min-height: 0;
-    }
-    .brand{
-      display:flex;
-      align-items:center;
-      gap:10px;
-      padding: 10px 12px;
-      border-radius: 16px;
-      background: linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.05));
-      border: 1px solid rgba(255,255,255,.12);
-      box-shadow: var(--shadow2);
-      backdrop-filter: blur(10px);
-      flex: 1;
-      min-width:0;
-    }
-    .brandTitle{
-      font-weight: 750;
-      letter-spacing:.2px;
-      font-size: 15px;
-      line-height:1.1;
-      white-space:nowrap;
-      overflow:hidden;
-      text-overflow:ellipsis;
-    }
-    .badge{
-      font-size: 12px;
-      padding: 5px 9px;
-      border-radius: 999px;
-      background: rgba(255,255,255,.08);
-      border: 1px solid rgba(255,255,255,.14);
-      color: rgba(255,255,255,.88);
-      white-space:nowrap;
-      margin-left:auto;
-    }
-
-    .iconBtn{
-      width: 44px;
-      height: 44px;
-      border-radius: 16px;
-      display:grid;
-      place-items:center;
-      border: 1px solid rgba(255,255,255,.14);
-      background: linear-gradient(180deg, rgba(255,255,255,.12), rgba(255,255,255,.06));
-      box-shadow: var(--shadow2);
-      cursor:pointer;
-      user-select:none;
-      -webkit-tap-highlight-color: transparent;
-      touch-action: manipulation;
-      transition: transform .06s ease, filter .06s ease;
-    }
-    .iconBtn:active{ transform: translateY(1px) scale(.99); filter: brightness(1.08); }
-    .gear{
-      width: 20px; height: 20px;
-      opacity:.92;
-      fill: rgba(255,255,255,.92);
-    }
-
-    /* ======= HUD / BUTTONS ======= */
-    .hud{
-      display:flex;
-      gap: 10px;
-      align-items:stretch;
-      justify-content:space-between;
-      min-height: 0;
-    }
-
-    .pill{
-      flex: 1;
-      display:flex;
-      align-items:center;
-      justify-content:space-between;
-      gap: 10px;
-      padding: 10px 12px;
-      border-radius: 16px;
-      background: linear-gradient(180deg, rgba(255,255,255,.09), rgba(255,255,255,.05));
-      border: 1px solid rgba(255,255,255,.12);
-      box-shadow: var(--shadow2);
-      backdrop-filter: blur(10px);
-      min-width:0;
-    }
-    .pill strong{ font-size: 14px; letter-spacing:.2px; }
-    .pill .val{
-      font-variant-numeric: tabular-nums;
-      font-size: 15px;
-      color: rgba(255,255,255,.92);
-      white-space:nowrap;
-    }
-
-    .controls{
-      display:flex;
-      gap: 10px;
-      align-items:center;
-      justify-content:space-between;
-      min-height: 0;
-    }
-
-    button{
-      appearance:none;
-      border:0;
-      cursor:pointer;
-      user-select:none;
-      -webkit-tap-highlight-color: transparent;
-      padding: 10px 12px;
-      border-radius: 14px;
-      font-weight: 650;
-      letter-spacing:.2px;
-      color: rgba(255,255,255,.92);
-      background: linear-gradient(180deg, rgba(255,255,255,.12), rgba(255,255,255,.06));
-      border: 1px solid rgba(255,255,255,.14);
-      box-shadow: var(--shadow2);
-      transition: transform .06s ease, filter .06s ease;
-      flex: 1;
-      min-width:0;
-      touch-action: manipulation;
-    }
-    button:active{ transform: translateY(1px) scale(.99); filter: brightness(1.08); }
-    button.secondary{ background: linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.05)); }
-    button.good{
-      background: linear-gradient(180deg, rgba(45,227,166,.28), rgba(45,227,166,.10));
-      border-color: rgba(45,227,166,.35);
-    }
-    button.warn{
-      background: linear-gradient(180deg, rgba(255,204,0,.24), rgba(255,204,0,.08));
-      border-color: rgba(255,204,0,.32);
-    }
-
-    .subnote{
-      margin: 0;
-      text-align:center;
-      font-size: 12px;
-      color: var(--muted2);
-      min-height: 0;
-    }
-
-    /* ======= BOARD ======= */
-    .boardCard{
-      flex: 1;
-      min-height: 0;
-      display:flex;
-      align-items:center;
-      justify-content:center;
-      background: linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.03));
-      border: 1px solid rgba(255,255,255,.12);
-      box-shadow: var(--shadow);
-      border-radius: 22px;
-      padding: 12px;
-      position:relative;
-      overflow:hidden;
-      backdrop-filter: blur(10px);
-    }
-
-    .boardGlow{
-      position:absolute;
-      inset:-40px;
-      background:
-        radial-gradient(400px 320px at 30% 20%, rgba(120,160,255,.20), transparent 60%),
-        radial-gradient(380px 360px at 70% 80%, rgba(255,80,140,.14), transparent 58%),
-        radial-gradient(420px 380px at 80% 25%, rgba(50,235,180,.12), transparent 58%);
-      pointer-events:none;
-      filter: blur(12px);
-      opacity:.9;
-    }
-
-    .boardWrap{
-      position:relative;
-      width: 100%;
-      height: 100%;
-      min-height:0;
-      display:flex;
-      align-items:center;
-      justify-content:center;
-      touch-action: none;
-    }
-
-    .board{
-      position:relative;
-      width: calc(var(--tile) * 8 + var(--gap) * 7 + var(--board-pad) * 2);
-      height: calc(var(--tile) * 8 + var(--gap) * 7 + var(--board-pad) * 2);
-      padding: var(--board-pad);
-      border-radius: 20px;
-      background: linear-gradient(180deg, rgba(0,0,0,.28), rgba(0,0,0,.12));
-      border: 1px solid rgba(255,255,255,.10);
-      box-shadow: inset 0 0 0 1px rgba(255,255,255,.05), inset 0 0 40px rgba(0,0,0,.35);
-      display:grid;
-      grid-template-columns: repeat(8, var(--tile));
-      grid-template-rows: repeat(8, var(--tile));
-      gap: var(--gap);
-      touch-action: none;
-    }
-
-    .tile{
-      width: var(--tile);
-      height: var(--tile);
-      border-radius: var(--radius);
-      position:relative;
-      transform: translate3d(0,0,0);
-      transition: transform 140ms ease;
-      will-change: transform, opacity, filter;
-      box-shadow: 0 10px 20px rgba(0,0,0,.35);
-      outline:none;
-    }
-
-    .tile::before{
-      content:"";
-      position:absolute;
-      inset:0;
-      border-radius: var(--radius);
-      background:
-        radial-gradient(18px 18px at 30% 25%, rgba(255,255,255,.55), transparent 55%),
-        radial-gradient(28px 20px at 70% 80%, rgba(0,0,0,.25), transparent 60%),
-        linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,0) 55%, rgba(0,0,0,.18));
-      pointer-events:none;
-      opacity: .95;
-    }
-
-    .tile::after{
-      content:"";
-      position:absolute;
-      inset: -1px;
-      border-radius: var(--radius);
-      box-shadow: inset 0 0 0 1px rgba(255,255,255,.10);
-      pointer-events:none;
-    }
-
-    .tile.selected{
-      box-shadow: var(--shadow2), var(--ring);
-      transform: translate3d(0,-2px,0) scale(1.03);
-      z-index: 5;
-    }
-
-    .tile.hint{
-      box-shadow: var(--shadow2), var(--hintRing);
-      z-index: 4;
-      animation: hintPulse 900ms ease-in-out infinite;
-    }
-
-    @keyframes hintPulse{
-      0%,100%{ transform: translate3d(0,0,0) scale(1.00); filter: brightness(1.0); }
-      50%{ transform: translate3d(0,-1px,0) scale(1.03); filter: brightness(1.12); }
-    }
-
-    .tile.clearing{
-      animation: pop 180ms ease-out forwards;
-    }
-    @keyframes pop{
-      from{ transform: scale(1); opacity:1; }
-      to{ transform: scale(.75); opacity:0; }
-    }
-
-    .tile .mark{
-      position:absolute;
-      inset: 0;
-      border-radius: var(--radius);
-      pointer-events:none;
-      opacity: .95;
-    }
-
-    .tile.striped-h .mark{
-      background:
-        repeating-linear-gradient(90deg,
-          rgba(255,255,255,.55) 0px,
-          rgba(255,255,255,.55) 6px,
-          rgba(255,255,255,0) 6px,
-          rgba(255,255,255,0) 12px);
-    }
-
-    .tile.striped-v .mark{
-      background:
-        repeating-linear-gradient(0deg,
-          rgba(255,255,255,.55) 0px,
-          rgba(255,255,255,.55) 6px,
-          rgba(255,255,255,0) 6px,
-          rgba(255,255,255,0) 12px);
-    }
-
-    .tile.wrapped .mark{
-      background:
-        radial-gradient(18px 18px at 30% 30%, rgba(255,255,255,.55), transparent 60%),
-        radial-gradient(26px 26px at 70% 70%, rgba(255,255,255,.35), transparent 62%),
-        radial-gradient(closest-side, rgba(255,255,255,.18), transparent 68%);
-    }
-
-    .tile.bomb .mark{
-      background:
-        radial-gradient(circle at 50% 45%, rgba(255,255,255,.85) 0 10%, rgba(255,255,255,.12) 28%, transparent 58%),
-        radial-gradient(circle at 50% 55%, rgba(0,0,0,.35) 0 18%, transparent 55%);
-    }
-
-    .tile.cargo{
-      border-radius: 18px;
-      box-shadow: 0 14px 26px rgba(0,0,0,.45), 0 0 18px rgba(255,230,120,.22);
-    }
-    .tile.cargo::before{
-      border-radius: 18px;
-      background:
-        radial-gradient(22px 22px at 30% 25%, rgba(255,255,255,.65), transparent 58%),
-        radial-gradient(32px 24px at 70% 80%, rgba(0,0,0,.30), transparent 62%),
-        linear-gradient(180deg, rgba(255,255,255,.12), rgba(255,255,255,0) 55%, rgba(0,0,0,.20));
-    }
-    .tile.cargo::after{ border-radius: 18px; }
-    .tile.cargo .mark{
-      border-radius: 18px;
-      background:
-        repeating-linear-gradient(135deg,
-          rgba(255,255,255,.35) 0px,
-          rgba(255,255,255,.35) 8px,
-          rgba(0,0,0,0) 8px,
-          rgba(0,0,0,0) 16px);
-    }
-
-    /* ======= OVERLAYS ======= */
-    .overlay{
-      position:absolute;
-      inset:0;
-      display:none;
-      align-items:center;
-      justify-content:center;
-      padding: 18px;
-      background: rgba(0,0,0,.45);
-      backdrop-filter: blur(8px);
-      z-index: 20;
-    }
-    .overlay.show{ display:flex; }
-
-    .modal{
-      width: min(380px, 94%);
-      border-radius: 20px;
-      background: linear-gradient(180deg, rgba(255,255,255,.12), rgba(255,255,255,.06));
-      border: 1px solid rgba(255,255,255,.16);
-      box-shadow: var(--shadow);
-      padding: 16px;
-      text-align:left;
-    }
-    .modal h2{
-      margin: 2px 0 10px 0;
-      font-size: 18px;
-      display:flex;
-      align-items:center;
-      justify-content:space-between;
-      gap:10px;
-    }
-    .modal p{
-      margin: 0 0 12px 0;
-      color: var(--muted);
-      font-size: 13px;
-      line-height:1.35;
-    }
-    .modal .scoreline{
-      margin: 10px 0 14px 0;
-      font-size: 14px;
-      color: rgba(255,255,255,.90);
-      font-variant-numeric: tabular-nums;
-      text-align:center;
-    }
-    .modal .row{
-      display:flex;
-      gap: 10px;
-      margin-top: 8px;
-    }
-    .modal .sectionTitle{
-      margin: 10px 0 6px 0;
-      font-size: 13px;
-      color: rgba(255,255,255,.90);
-      font-weight: 700;
-      letter-spacing:.15px;
-    }
-    .modal ul{
-      margin: 0 0 10px 0;
-      padding-left: 18px;
-      color: var(--muted);
-      font-size: 13px;
-      line-height:1.25;
-    }
-    .modal li{ margin: 4px 0; }
-
-    .modal .xBtn{
-      width: 36px;
-      height: 36px;
-      border-radius: 12px;
-      border: 1px solid rgba(255,255,255,.14);
-      background: rgba(255,255,255,.07);
-      color: rgba(255,255,255,.9);
-      font-weight: 800;
-      cursor:pointer;
-      display:grid;
-      place-items:center;
-      -webkit-tap-highlight-color: transparent;
-    }
-
-    .toast{
-      position:absolute;
-      left:50%;
-      bottom: 12px;
-      transform: translateX(-50%);
-      background: rgba(0,0,0,.52);
-      border: 1px solid rgba(255,255,255,.14);
-      color: rgba(255,255,255,.90);
-      padding: 8px 10px;
-      border-radius: 999px;
-      font-size: 12px;
-      box-shadow: var(--shadow2);
-      opacity:0;
-      pointer-events:none;
-      transition: opacity 180ms ease, transform 180ms ease;
-      z-index: 30;
-    }
-    .toast.show{
-      opacity:1;
-      transform: translateX(-50%) translateY(-4px);
-    }
-
-    .srOnly{
-      position:absolute;
-      width:1px;height:1px;
-      padding:0;margin:-1px;
-      overflow:hidden;clip:rect(0,0,0,0);
-      white-space:nowrap;border:0;
-    }
-
-    @media (max-height: 780px){
-      .pill{ padding: 9px 10px; }
-      button{ padding: 9px 10px; }
-      .subnote{ display:none; } /* save space */
-    }
-  </style>
+  <meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,viewport-fit=cover"
+  />
+  <title>Match3: Color Swap Duel</title>
+  <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <div class="app">
-    <div class="frame" role="application" aria-label="Color Swap Match-3 Game">
-
+    <div class="frame" role="application" aria-label="Color Swap Duel">
       <!-- TOP BAR -->
-      <div class="topbar">
-        <div class="brand" aria-label="Game title">
-          <div class="brandTitle">Color Swap Match-3</div>
-          <span class="badge" id="statusBadge">Ready</span>
-        </div>
-
-        <button class="iconBtn" id="settingsBtn" type="button" aria-label="Open settings">
-          <svg class="gear" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.63-.94l-.36-2.54A.5.5 0 0 0 13.9 1h-3.8a.5.5 0 0 0-.49.42l-.36 2.54c-.58.22-1.12.52-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.72 7.48a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.4.31.6.22l2.39-.96c.5.41 1.05.72 1.63.94l.36 2.54c.04.24.25.42.49.42h3.8c.24 0 .45-.18.49-.42l.36-2.54c.58-.22 1.12-.52 1.63-.94l2.39.96c.2.09.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58ZM12 15.5A3.5 3.5 0 1 1 12 8a3.5 3.5 0 0 1 0 7.5Z"/>
-          </svg>
-        </button>
-      </div>
-
-      <div class="hud" aria-live="polite">
-        <div class="pill">
-          <strong>Score</strong>
-          <div class="val" id="scoreVal">0</div>
-        </div>
-        <div class="pill">
-          <strong>Moves</strong>
-          <div class="val" id="movesVal">30</div>
-        </div>
-        <div class="pill">
-          <strong>Combo</strong>
-          <div class="val" id="comboVal">x1</div>
-        </div>
-      </div>
-
-      <div class="controls">
-        <button class="secondary" id="newBtn" type="button">New</button>
-        <button class="warn" id="hintBtn" type="button">Hint</button>
-        <button class="good" id="soundBtn" type="button">Sound: On</button>
-      </div>
-
-      <p class="subnote" id="instructionLine">Drag a tile toward a neighbor to swap (or tap two adjacent tiles).</p>
-
-      <div class="boardCard">
-        <div class="boardGlow"></div>
-
-        <div class="boardWrap" id="boardWrap" aria-label="Game board wrap">
-          <div class="board" id="board" aria-label="Game board" role="grid"></div>
-        </div>
-
-        <!-- Game Over overlay -->
-        <div class="overlay" id="overlay" aria-modal="true" role="dialog">
-          <div class="modal">
-            <h2>Game Over <button class="xBtn" id="closeOverlayBtn" type="button" aria-label="Close">×</button></h2>
-            <p id="endMsg">Nice run. Want another go?</p>
-            <div class="scoreline" id="finalScoreLine">Final Score: 0</div>
-            <div class="row">
-              <button class="good" id="playAgainBtn" type="button">Play Again</button>
-              <button class="secondary" id="closeOverlayBtn2" type="button">Close</button>
-            </div>
+      <header class="topbar">
+        <div class="titleBlock">
+          <div class="appName">Color Swap Duel</div>
+          <div class="metaLine">
+            <span class="metaPill" id="roomCodeLabel">Offline</span>
+            <span class="connDot" id="connDot" aria-hidden="true"></span>
+            <span class="metaText" id="connState">Practice</span>
           </div>
         </div>
 
-        <!-- Settings overlay -->
-        <div class="overlay" id="settingsOverlay" aria-modal="true" role="dialog">
-          <div class="modal">
-            <h2>
-              Settings & Info
-              <button class="xBtn" id="closeSettingsBtn" type="button" aria-label="Close settings">×</button>
-            </h2>
+        <div class="topBtns">
+          <button class="iconBtn" id="copyRoomBtn" type="button" title="Copy room code" disabled aria-label="Copy room code">
+            ⧉
+          </button>
+          <button class="iconBtn" id="settingsBtn" type="button" title="Settings" aria-label="Open settings">
+            ⚙︎
+          </button>
+        </div>
+      </header>
 
-            <p><strong>Hi, welcome to Color Swap Match-3!</strong></p>
+      <!-- HUD -->
+      <section class="hud" aria-live="polite">
+        <div class="pill">
+          <div class="pillLabel">You</div>
+          <div class="pillVal" id="myScore">0</div>
+        </div>
+        <div class="pill">
+          <div class="pillLabel">Opponent</div>
+          <div class="pillVal" id="oppScore">—</div>
+        </div>
+        <div class="pill">
+          <div class="pillLabel">Time</div>
+          <div class="pillVal" id="timeLeft">—</div>
+        </div>
+      </section>
 
-            <div class="sectionTitle">Reasoning</div>
-            <p>
-              Swap tiles to form matches of 3+ colors. Matches pop, tiles fall, and new tiles appear. Bigger matches create special items that clear more tiles and stack combos for bonus points. Drop the Cargo item to the bottom row for extra points.
-            </p>
+      <section class="hud hud2">
+        <div class="pill small">
+          <div class="pillLabel">Round</div>
+          <div class="pillVal" id="roundLabel">—</div>
+        </div>
+        <div class="pill small">
+          <div class="pillLabel">Combo</div>
+          <div class="pillVal" id="comboLabel">x1</div>
+        </div>
+        <div class="pill small">
+          <div class="pillLabel">Swaps</div>
+          <div class="pillVal" id="swapsLabel">0</div>
+        </div>
+      </section>
 
-            <div class="sectionTitle">Rules</div>
-            <ul>
-              <li>Drag or tap two adjacent tiles to swap.</li>
-              <li>Swaps must create a match of 3+ or they swap back.</li>
-              <li>4-match: creates a Striped tile (row/column clear).</li>
-              <li>T/L match: creates a Wrapped tile (3×3 clear).</li>
-              <li>5-match: creates a Color Bomb (clears a whole color).</li>
-              <li>Combos boost score; Cargo delivered to bottom gives a big bonus.</li>
-              <li>Fixed moves: you have 30 moves.</li>
-            </ul>
+      <!-- CONTROLS -->
+      <section class="controls">
+        <button class="btn secondary" id="hintBtn" type="button">Hint</button>
+        <button class="btn good" id="soundBtn" type="button">Sound: On</button>
+        <button class="btn warn" id="leaveBtn" type="button">Leave</button>
+      </section>
 
-            <div class="row">
-              <button class="secondary" id="closeSettingsBtn2" type="button">Close</button>
-              <button class="good" id="resetBtnFromSettings" type="button">New Game</button>
-            </div>
-          </div>
+      <!-- BOARD -->
+      <section class="boardCard">
+        <div class="boardGlow" aria-hidden="true"></div>
+        <div class="boardWrap" id="boardWrap">
+          <div class="board" id="board" role="grid" aria-label="Match-3 board"></div>
         </div>
 
         <div class="toast" id="toast" role="status" aria-live="polite"></div>
         <span class="srOnly" id="srAnnounce" aria-live="polite"></span>
-      </div>
+
+        <!-- HOME OVERLAY -->
+        <div class="overlay show" id="homeOverlay" aria-modal="true" role="dialog">
+          <div class="modal">
+            <div class="modalTitleRow">
+              <h2 class="modalTitle">Play 1v1</h2>
+              <button class="xBtn" id="closeHomeBtn" type="button" aria-label="Close">×</button>
+            </div>
+
+            <p class="muted">
+              Create a room or join with a code. Two players play at the same time — best score when the timer ends wins.
+            </p>
+
+            <div class="field">
+              <label for="nameInput">Your name</label>
+              <input id="nameInput" type="text" maxlength="16" placeholder="Player" />
+            </div>
+
+            <div class="field">
+              <label for="durationSelect">Round length</label>
+              <select id="durationSelect">
+                <option value="60">60 seconds</option>
+                <option value="90" selected>90 seconds</option>
+                <option value="120">120 seconds</option>
+              </select>
+            </div>
+
+            <div class="row">
+              <button class="btn good" id="createRoomBtn" type="button">Create Room</button>
+              <button class="btn secondary" id="practiceBtn" type="button">Practice</button>
+            </div>
+
+            <div class="divider"></div>
+
+            <div class="field">
+              <label for="joinCodeInput">Join room code</label>
+              <input id="joinCodeInput" type="text" maxlength="10" placeholder="e.g. K7P3Q9" autocapitalize="characters" />
+            </div>
+
+            <div class="row">
+              <button class="btn warn" id="joinRoomBtn" type="button">Join Room</button>
+            </div>
+
+            <p class="tiny muted2" id="apiHint">
+              Tip: For local multiplayer testing, run with <code>vercel dev</code>. File:// won’t run /api endpoints.
+            </p>
+          </div>
+        </div>
+
+        <!-- LOBBY OVERLAY -->
+        <div class="overlay" id="lobbyOverlay" aria-modal="true" role="dialog">
+          <div class="modal">
+            <div class="modalTitleRow">
+              <h2 class="modalTitle">Room</h2>
+              <button class="xBtn" id="closeLobbyBtn" type="button" aria-label="Close">×</button>
+            </div>
+
+            <div class="roomCodeBig" id="roomCodeBig">—</div>
+            <div class="row">
+              <button class="btn secondary" id="copyRoomBtn2" type="button">Copy Code</button>
+              <button class="btn warn" id="leaveRoomBtn" type="button">Leave Room</button>
+            </div>
+
+            <div class="divider"></div>
+
+            <div class="playersBox">
+              <div class="playersTitle">Players</div>
+              <div id="playersList"></div>
+            </div>
+
+            <div class="divider"></div>
+
+            <div class="row">
+              <button class="btn good" id="readyBtn" type="button">Ready</button>
+              <button class="btn secondary" id="unreadyBtn" type="button">Not Ready</button>
+            </div>
+
+            <p class="muted2 tiny" id="lobbyMsg">Waiting for opponent…</p>
+          </div>
+        </div>
+
+        <!-- START OVERLAY -->
+        <div class="overlay" id="startOverlay" aria-modal="true" role="dialog">
+          <div class="modal center">
+            <h2 class="modalTitle" style="text-align:center;">Round Starting</h2>
+            <div class="countdownBig" id="countdownBig">3</div>
+            <p class="muted2" style="text-align:center;margin:0;">Get ready!</p>
+          </div>
+        </div>
+
+        <!-- RESULTS OVERLAY -->
+        <div class="overlay" id="resultOverlay" aria-modal="true" role="dialog">
+          <div class="modal">
+            <div class="modalTitleRow">
+              <h2 class="modalTitle">Round Result</h2>
+              <button class="xBtn" id="closeResultBtn" type="button" aria-label="Close">×</button>
+            </div>
+
+            <div class="scoreGrid">
+              <div class="scoreCard">
+                <div class="scoreCardLabel">You</div>
+                <div class="scoreCardVal" id="finalYou">0</div>
+              </div>
+              <div class="scoreCard">
+                <div class="scoreCardLabel">Opponent</div>
+                <div class="scoreCardVal" id="finalOpp">0</div>
+              </div>
+            </div>
+
+            <div class="winnerLine" id="winnerLine">—</div>
+
+            <div class="row">
+              <button class="btn good" id="playAgainBtn" type="button">Play Again</button>
+              <button class="btn secondary" id="backToLobbyBtn" type="button">Back to Lobby</button>
+            </div>
+
+            <p class="muted2 tiny" id="resultMsg">—</p>
+          </div>
+        </div>
+
+        <!-- SETTINGS OVERLAY -->
+        <div class="overlay" id="settingsOverlay" aria-modal="true" role="dialog">
+          <div class="modal">
+            <div class="modalTitleRow">
+              <h2 class="modalTitle">Settings & Rules</h2>
+              <button class="xBtn" id="closeSettingsBtn" type="button" aria-label="Close">×</button>
+            </div>
+
+            <p><strong>Hi, welcome to Color Swap Match‑3 Duel!</strong></p>
+
+            <h3 class="sectionTitle">Reasoning</h3>
+            <p class="muted">
+              Swap tiles to make matches of 3+. Matches pop, tiles fall, and new tiles appear. Bigger matches create specials
+              that clear more tiles. Cascades build a combo multiplier, so chain reactions score big. Cargo is a special objective
+              tile that you can’t swap — clear below it so it drops to the bottom for bonus points.
+            </p>
+
+            <h3 class="sectionTitle">Rules</h3>
+            <ul class="rules">
+              <li>Drag a tile toward a neighbor, or tap two adjacent tiles.</li>
+              <li>Only swaps that create at least one match are allowed (otherwise they swap back).</li>
+              <li>Match 4 → Striped (clears row/column when triggered).</li>
+              <li>T/L shape → Wrapped (clears a 3×3 area when triggered).</li>
+              <li>Match 5 → Color Bomb (clears all tiles of a color when triggered).</li>
+              <li>Cascades raise the combo multiplier.</li>
+              <li>Cargo drops with gravity; reaching the bottom grants bonus points.</li>
+              <li>1v1 Duel: timer ends the round, higher score wins.</li>
+            </ul>
+
+            <div class="row">
+              <button class="btn secondary" id="closeSettingsBtn2" type="button">Close</button>
+            </div>
+          </div>
+        </div>
+
+      </section>
     </div>
   </div>
 
-  <script>
-    'use strict';
-
-    const ROWS = 8;
-    const COLS = 8;
-
-    const COLORS = [
-      { name: 'Pink',   a: '#ff4fa3', b: '#ff7bd3' },
-      { name: 'Cyan',   a: '#2ee8ff', b: '#67b7ff' },
-      { name: 'Lime',   a: '#45ff9a', b: '#b6ff4d' },
-      { name: 'Gold',   a: '#ffd84a', b: '#ff9e2c' },
-      { name: 'Violet', a: '#b15cff', b: '#ff5bff' },
-      { name: 'Coral',  a: '#ff5b5b', b: '#ff9a5b' },
-    ];
-
-    const MAX_MOVES = 30;
-    const SWAP_MS = 130;
-    const DROP_MS = 140;
-    const CASCADE_PAUSE_MS = 55;
-
-    const SPECIAL = {
-      NONE: 'none',
-      STRIPED_H: 'striped-h',
-      STRIPED_V: 'striped-v',
-      WRAPPED: 'wrapped',
-      BOMB: 'bomb',
-      CARGO: 'cargo',
-    };
-
-    const CARGO_BONUS = 250;
-    const CARGO_SPAWN_CHANCE = 0.06;
-    const COMBO_BONUS_STEP = 0.25;
-
-    let board = [];
-    let tiles = [];
-    let selected = null;
-    let busy = false;
-
-    let score = 0;
-    let movesLeft = MAX_MOVES;
-    let comboMult = 1;
-
-    let soundOn = true;
-    let audioCtx = null;
-
-    let uid = 1;
-
-    let drag = {
-      active: false,
-      pointerId: null,
-      startCell: null,
-      startX: 0,
-      startY: 0,
-    };
-
-    const boardEl = document.getElementById('board');
-    const boardWrap = document.getElementById('boardWrap');
-
-    const scoreVal = document.getElementById('scoreVal');
-    const movesVal = document.getElementById('movesVal');
-    const comboVal = document.getElementById('comboVal');
-
-    const statusBadge = document.getElementById('statusBadge');
-    const toastEl = document.getElementById('toast');
-    const srAnnounce = document.getElementById('srAnnounce');
-
-    const newBtn = document.getElementById('newBtn');
-    const hintBtn = document.getElementById('hintBtn');
-    const soundBtn = document.getElementById('soundBtn');
-
-    const overlayEl = document.getElementById('overlay');
-    const finalScoreLine = document.getElementById('finalScoreLine');
-    const playAgainBtn = document.getElementById('playAgainBtn');
-    const closeOverlayBtn = document.getElementById('closeOverlayBtn');
-    const closeOverlayBtn2 = document.getElementById('closeOverlayBtn2');
-
-    const settingsBtn = document.getElementById('settingsBtn');
-    const settingsOverlay = document.getElementById('settingsOverlay');
-    const closeSettingsBtn = document.getElementById('closeSettingsBtn');
-    const closeSettingsBtn2 = document.getElementById('closeSettingsBtn2');
-    const resetBtnFromSettings = document.getElementById('resetBtnFromSettings');
-
-    const sleep = (ms) => new Promise(res => setTimeout(res, ms));
-    const inBounds = (r,c)=> r>=0 && r<ROWS && c>=0 && c<COLS;
-    const isAdjacent = (a,b)=> (Math.abs(a.r-b.r)+Math.abs(a.c-b.c))===1;
-
-    function setStatus(t){ statusBadge.textContent = t; }
-
-    let toastTimer = null;
-    function toast(msg){
-      clearTimeout(toastTimer);
-      toastEl.textContent = msg;
-      srAnnounce.textContent = msg;
-      toastEl.classList.add('show');
-      toastTimer = setTimeout(()=>toastEl.classList.remove('show'), 1200);
-    }
-
-    function ensureAudio(){
-      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      if (audioCtx.state === 'suspended') audioCtx.resume().catch(()=>{});
-    }
-    function beep(freq=440, dur=0.06, type='sine', gain=0.04){
-      if (!soundOn) return;
-      try{
-        ensureAudio();
-        const t0 = audioCtx.currentTime;
-        const o = audioCtx.createOscillator();
-        const g = audioCtx.createGain();
-        o.type = type;
-        o.frequency.setValueAtTime(freq, t0);
-        g.gain.setValueAtTime(gain, t0);
-        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-        o.connect(g).connect(audioCtx.destination);
-        o.start(t0);
-        o.stop(t0 + dur + 0.01);
-      }catch(_){}
-    }
-    function clickBeep(){ beep(520, 0.035, 'sine', 0.03); }
-    function badBeep(){ beep(220, 0.08, 'sawtooth', 0.04); }
-    function scoreBeep(){
-      beep(660, 0.05, 'triangle', 0.05);
-      setTimeout(()=>beep(880, 0.05, 'triangle', 0.045), 55);
-    }
-
-    function randColor(){ return Math.floor(Math.random() * COLORS.length); }
-    function makeCell(color, special=SPECIAL.NONE){ return { color, special, id: uid++ }; }
-
-    function hexToRgba(hex, a){
-      const h = hex.replace('#','');
-      const r = parseInt(h.substring(0,2),16);
-      const g = parseInt(h.substring(2,4),16);
-      const b = parseInt(h.substring(4,6),16);
-      return `rgba(${r},${g},${b},${a})`;
-    }
-
-    function clampTileSize(){
-      const wrapRect = boardWrap.getBoundingClientRect();
-      const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gap')) || 8;
-      const pad = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--board-pad')) || 14;
-
-      const availW = Math.max(240, wrapRect.width);
-      const availH = Math.max(240, wrapRect.height);
-
-      const maxTileW = Math.floor((availW - (gap*7) - (pad*2)) / 8);
-      const maxTileH = Math.floor((availH - (gap*7) - (pad*2)) / 8);
-      const tile = Math.max(30, Math.min(52, Math.min(maxTileW, maxTileH)));
-
-      document.documentElement.style.setProperty('--tile', tile + 'px');
-    }
-
-    function generateBoardNoMatches(){
-      let tries = 0;
-      while (tries++ < 2000){
-        const b = Array.from({length: ROWS}, ()=>Array(COLS).fill(null));
-        for (let r=0; r<ROWS; r++){
-          for (let c=0; c<COLS; c++){
-            let col = randColor();
-            let safety = 0;
-            while (safety++ < 25){
-              const left1 = (c>=1) ? b[r][c-1]?.color : null;
-              const left2 = (c>=2) ? b[r][c-2]?.color : null;
-              const up1 = (r>=1) ? b[r-1][c]?.color : null;
-              const up2 = (r>=2) ? b[r-2][c]?.color : null;
-              const makesRow = (left1!==null && left2!==null && left1===col && left2===col);
-              const makesCol = (up1!==null && up2!==null && up1===col && up2===col);
-              if (!makesRow && !makesCol) break;
-              col = randColor();
-            }
-            b[r][c] = makeCell(col);
-          }
-        }
-        board = b;
-        if (findMatches().matches.size === 0 && hasValidMove()) return;
-      }
-    }
-
-    function buildBoardDOM(){
-      boardEl.innerHTML = '';
-      tiles = Array.from({length: ROWS}, ()=>Array(COLS).fill(null));
-
-      for (let r=0; r<ROWS; r++){
-        for (let c=0; c<COLS; c++){
-          const div = document.createElement('div');
-          div.className = 'tile';
-          div.setAttribute('role', 'gridcell');
-          div.dataset.r = String(r);
-          div.dataset.c = String(c);
-
-          const mark = document.createElement('div');
-          mark.className = 'mark';
-          div.appendChild(mark);
-
-          boardEl.appendChild(div);
-          tiles[r][c] = div;
-        }
-      }
-
-      boardEl.addEventListener('pointerdown', onPointerDown, {passive:false});
-      boardEl.addEventListener('pointermove', onPointerMove, {passive:false});
-      boardEl.addEventListener('pointerup', onPointerUp, {passive:true});
-      boardEl.addEventListener('pointercancel', onPointerUp, {passive:true});
-    }
-
-    function paintTile(el, cell){
-      el.classList.remove('striped-h','striped-v','wrapped','bomb','cargo','selected','hint','clearing');
-
-      if (cell.special === SPECIAL.CARGO){
-        el.classList.add('cargo');
-        el.style.background = `linear-gradient(180deg, #ffe46b, #ff9f2c)`;
-        el.style.boxShadow = `0 14px 26px rgba(0,0,0,.45), 0 0 18px rgba(255,230,120,.22)`;
-      } else {
-        const col = COLORS[cell.color];
-        el.style.background = `linear-gradient(180deg, ${col.b}, ${col.a})`;
-        el.style.boxShadow = `0 10px 22px rgba(0,0,0,.35), 0 0 18px ${hexToRgba(col.a, 0.16)}`;
-      }
-
-      if (cell.special === SPECIAL.STRIPED_H) el.classList.add('striped-h');
-      if (cell.special === SPECIAL.STRIPED_V) el.classList.add('striped-v');
-      if (cell.special === SPECIAL.WRAPPED) el.classList.add('wrapped');
-      if (cell.special === SPECIAL.BOMB) el.classList.add('bomb');
-    }
-
-    function render(){
-      for (let r=0; r<ROWS; r++){
-        for (let c=0; c<COLS; c++){
-          paintTile(tiles[r][c], board[r][c]);
-        }
-      }
-      if (selected){
-        tiles[selected.r][selected.c].classList.add('selected');
-      }
-      updateHUD();
-    }
-
-    function updateHUD(){
-      scoreVal.textContent = String(score);
-      movesVal.textContent = String(movesLeft);
-      comboVal.textContent = `x${comboMult.toFixed(2).replace(/\.00$/,'')}`;
-      soundBtn.textContent = `Sound: ${soundOn ? 'On' : 'Off'}`;
-    }
-
-    function clearSelection(){ selected = null; }
-
-    function findMatches(){
-      const matches = new Set();
-      const groups = [];
-
-      for (let r=0; r<ROWS; r++){
-        let runStart = 0;
-        for (let c=1; c<=COLS; c++){
-          const prev = board[r][c-1];
-          const cur = (c<COLS) ? board[r][c] : null;
-
-          const sameColor =
-            c<COLS &&
-            prev && cur &&
-            prev.special !== SPECIAL.CARGO &&
-            cur.special !== SPECIAL.CARGO &&
-            prev.color === cur.color;
-
-          if (!sameColor){
-            const len = c - runStart;
-            if (len >= 3){
-              const color = board[r][runStart].color;
-              const cells = [];
-              for (let k=runStart; k<c; k++){
-                matches.add(`${r},${k}`);
-                cells.push({r,c:k});
-              }
-              groups.push({cells, dir:'h', len, color});
-            }
-            runStart = c;
-          }
-        }
-      }
-
-      for (let c=0; c<COLS; c++){
-        let runStart = 0;
-        for (let r=1; r<=ROWS; r++){
-          const prev = board[r-1][c];
-          const cur = (r<ROWS) ? board[r][c] : null;
-
-          const sameColor =
-            r<ROWS &&
-            prev && cur &&
-            prev.special !== SPECIAL.CARGO &&
-            cur.special !== SPECIAL.CARGO &&
-            prev.color === cur.color;
-
-          if (!sameColor){
-            const len = r - runStart;
-            if (len >= 3){
-              const color = board[runStart][c].color;
-              const cells = [];
-              for (let k=runStart; k<r; k++){
-                matches.add(`${k},${c}`);
-                cells.push({r:k,c});
-              }
-              groups.push({cells, dir:'v', len, color});
-            }
-            runStart = r;
-          }
-        }
-      }
-
-      return { matches, groups };
-    }
-
-    function swapInBoard(a,b){
-      const t = board[a.r][a.c];
-      board[a.r][a.c] = board[b.r][b.c];
-      board[b.r][b.c] = t;
-    }
-
-    function hasValidMove(){
-      for (let r=0; r<ROWS; r++){
-        for (let c=0; c<COLS; c++){
-          const a = {r,c};
-          const neigh = [{r, c:c+1},{r:r+1, c}];
-          for (const b of neigh){
-            if (!inBounds(b.r,b.c)) continue;
-            swapInBoard(a,b);
-            const ok = findMatches().matches.size > 0;
-            swapInBoard(a,b);
-            if (ok) return true;
-          }
-        }
-      }
-      return false;
-    }
-
-    function pickSpecialFromGroups(groups, swapA, swapB){
-      const keyA = `${swapA.r},${swapA.c}`;
-      const keyB = `${swapB.r},${swapB.c}`;
-
-      const seen = new Map();
-      for (const g of groups){
-        for (const p of g.cells){
-          const k = `${p.r},${p.c}`;
-          const cur = seen.get(k) || {h:false,v:false};
-          if (g.dir==='h') cur.h = true;
-          if (g.dir==='v') cur.v = true;
-          seen.set(k, cur);
-        }
-      }
-
-      const overlaps = [];
-      for (const [k,v] of seen.entries()){
-        if (v.h && v.v) overlaps.push(k);
-      }
-      if (overlaps.length){
-        const placeKey =
-          (seen.get(keyA)?.h && seen.get(keyA)?.v) ? keyA :
-          (seen.get(keyB)?.h && seen.get(keyB)?.v) ? keyB :
-          overlaps[0];
-        const [r,c] = placeKey.split(',').map(Number);
-        return {r,c,special:SPECIAL.WRAPPED};
-      }
-
-      const five = groups.find(g=>g.len>=5);
-      if (five){
-        const placeKey = seen.has(keyA) ? keyA : (seen.has(keyB) ? keyB : `${five.cells[Math.floor(five.cells.length/2)].r},${five.cells[Math.floor(five.cells.length/2)].c}`);
-        const [r,c] = placeKey.split(',').map(Number);
-        return {r,c,special:SPECIAL.BOMB};
-      }
-
-      const four = groups.find(g=>g.len===4);
-      if (four){
-        const placeKey = seen.has(keyA) ? keyA : (seen.has(keyB) ? keyB : `${four.cells[1].r},${four.cells[1].c}`);
-        const [r,c] = placeKey.split(',').map(Number);
-        return {r,c,special: (four.dir==='h' ? SPECIAL.STRIPED_H : SPECIAL.STRIPED_V)};
-      }
-
-      return null;
-    }
-
-    function expandSpecialClear(clearSet){
-      let changed = true;
-      while (changed){
-        changed = false;
-        const keys = Array.from(clearSet);
-        for (const key of keys){
-          const [r,c] = key.split(',').map(Number);
-          const cell = board[r]?.[c];
-          if (!cell) continue;
-          if (cell.special === SPECIAL.CARGO) continue;
-
-          if (cell.special === SPECIAL.STRIPED_H){
-            for (let cc=0; cc<COLS; cc++){
-              const k = `${r},${cc}`;
-              if (!clearSet.has(k)){ clearSet.add(k); changed = true; }
-            }
-            cell.special = SPECIAL.NONE;
-          } else if (cell.special === SPECIAL.STRIPED_V){
-            for (let rr=0; rr<ROWS; rr++){
-              const k = `${rr},${c}`;
-              if (!clearSet.has(k)){ clearSet.add(k); changed = true; }
-            }
-            cell.special = SPECIAL.NONE;
-          } else if (cell.special === SPECIAL.WRAPPED){
-            for (let rr=r-1; rr<=r+1; rr++){
-              for (let cc=c-1; cc<=c+1; cc++){
-                if (!inBounds(rr,cc)) continue;
-                const k = `${rr},${cc}`;
-                if (!clearSet.has(k)){ clearSet.add(k); changed = true; }
-              }
-            }
-            cell.special = SPECIAL.NONE;
-          } else if (cell.special === SPECIAL.BOMB){
-            const target = cell.color;
-            for (let rr=0; rr<ROWS; rr++){
-              for (let cc=0; cc<COLS; cc++){
-                const other = board[rr][cc];
-                if (other && other.special !== SPECIAL.CARGO && other.color === target){
-                  const k = `${rr},${cc}`;
-                  if (!clearSet.has(k)){ clearSet.add(k); changed = true; }
-                }
-              }
-            }
-            cell.special = SPECIAL.NONE;
-          }
-        }
-      }
-    }
-
-    async function animateSwap(a,b){
-      const elA = tiles[a.r][a.c];
-      const elB = tiles[b.r][b.c];
-
-      const dx = b.c - a.c;
-      const dy = b.r - a.r;
-
-      const tilePx = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tile')) || 44;
-      const gapPx  = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gap')) || 8;
-      const stepX = dx * (tilePx + gapPx);
-      const stepY = dy * (tilePx + gapPx);
-
-      elA.style.transition = `transform ${SWAP_MS}ms ease`;
-      elB.style.transition = `transform ${SWAP_MS}ms ease`;
-      elA.style.transform = `translate3d(${stepX}px, ${stepY}px, 0)`;
-      elB.style.transform = `translate3d(${-stepX}px, ${-stepY}px, 0)`;
-
-      await sleep(SWAP_MS);
-
-      elA.style.transition = '';
-      elB.style.transition = '';
-      elA.style.transform = 'translate3d(0,0,0)';
-      elB.style.transform = 'translate3d(0,0,0)';
-    }
-
-    async function animateDrop(moves){
-      const tilePx = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tile')) || 44;
-      const gapPx  = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gap')) || 8;
-
-      for (const m of moves){
-        const dest = tiles[m.toR][m.c];
-        const delta = (m.fromR - m.toR) * (tilePx + gapPx);
-        dest.style.transition = '';
-        dest.style.transform = `translate3d(0, ${delta}px, 0)`;
-      }
-
-      boardEl.getBoundingClientRect();
-
-      for (const m of moves){
-        const dest = tiles[m.toR][m.c];
-        dest.style.transition = `transform ${DROP_MS}ms ease`;
-        dest.style.transform = 'translate3d(0,0,0)';
-      }
-
-      await sleep(DROP_MS);
-
-      for (const m of moves){
-        tiles[m.toR][m.c].style.transition = '';
-      }
-    }
-
-    async function clearMatches(clearSet){
-      if (clearSet.size === 0) return 0;
-
-      expandSpecialClear(clearSet);
-
-      for (const key of clearSet){
-        const [r,c] = key.split(',').map(Number);
-        tiles[r][c].classList.add('clearing');
-      }
-
-      const cleared = clearSet.size;
-      const basePoints = cleared * 10;
-      const points = Math.round(basePoints * comboMult);
-      score += points;
-      scoreBeep();
-
-      await sleep(190);
-
-      for (const key of clearSet){
-        const [r,c] = key.split(',').map(Number);
-        const cell = board[r][c];
-        if (!cell) continue;
-        if (cell.special === SPECIAL.CARGO) continue;
-        board[r][c] = null;
-      }
-
-      toast(`+${points} points`);
-      return cleared;
-    }
-
-    function dropTiles(){
-      const moves = [];
-      for (let c=0; c<COLS; c++){
-        let write = ROWS - 1;
-        for (let r=ROWS-1; r>=0; r--){
-          if (board[r][c] !== null){
-            if (write !== r){
-              board[write][c] = board[r][c];
-              board[r][c] = null;
-              moves.push({fromR:r, toR:write, c});
-            }
-            write--;
-          }
-        }
-      }
-      return moves;
-    }
-
-    function hasCargo(){
-      for (let r=0; r<ROWS; r++){
-        for (let c=0; c<COLS; c++){
-          if (board[r][c] && board[r][c].special === SPECIAL.CARGO) return true;
-        }
-      }
-      return false;
-    }
-
-    function trySpawnCargo(){
-      if (hasCargo()) return;
-      if (Math.random() > CARGO_SPAWN_CHANCE) return;
-      const c = Math.floor(Math.random() * COLS);
-      if (board[0][c] === null){
-        board[0][c] = makeCell(0, SPECIAL.CARGO);
-      }
-    }
-
-    function refillTiles(){
-      for (let r=0; r<ROWS; r++){
-        for (let c=0; c<COLS; c++){
-          if (board[r][c] === null){
-            board[r][c] = makeCell(randColor(), SPECIAL.NONE);
-          }
-        }
-      }
-    }
-
-    function checkCargoBottom(){
-      for (let c=0; c<COLS; c++){
-        const cell = board[ROWS-1][c];
-        if (cell && cell.special === SPECIAL.CARGO){
-          const bonus = Math.round(CARGO_BONUS * comboMult);
-          score += bonus;
-          toast(`Cargo delivered! +${bonus}`);
-          beep(780, 0.06, 'triangle', 0.05);
-          board[ROWS-1][c] = null;
-          return true;
-        }
-      }
-      return false;
-    }
-
-    async function resolveBoard(swapA=null, swapB=null){
-      setStatus('Cascading');
-      let cascades = 0;
-      comboMult = 1;
-
-      for (let loop=0; loop<40; loop++){
-        const { matches, groups } = findMatches();
-        if (matches.size === 0) break;
-
-        cascades++;
-        comboMult = 1 + (cascades - 1) * COMBO_BONUS_STEP;
-
-        if (cascades === 1 && swapA && swapB){
-          const placement = pickSpecialFromGroups(groups, swapA, swapB);
-          if (placement){
-            const k = `${placement.r},${placement.c}`;
-            if (matches.has(k) && board[placement.r][placement.c].special !== SPECIAL.CARGO){
-              matches.delete(k);
-              board[placement.r][placement.c].special = placement.special;
-              toast(
-                placement.special === SPECIAL.BOMB ? 'Color Bomb created!' :
-                placement.special === SPECIAL.WRAPPED ? 'Wrapped created!' :
-                placement.special === SPECIAL.STRIPED_H ? 'Striped (Row) created!' :
-                'Striped (Col) created!'
-              );
-              beep(740, 0.05, 'triangle', 0.045);
-            }
-          }
-        }
-
-        await clearMatches(matches);
-
-        const moves = dropTiles();
-        refillTiles();
-        render();
-        await animateDrop(moves);
-
-        if (checkCargoBottom()){
-          const moves2 = dropTiles();
-          refillTiles();
-          render();
-          await animateDrop(moves2);
-        }
-
-        await sleep(CASCADE_PAUSE_MS);
-      }
-
-      trySpawnCargo();
-
-      if (!hasValidMove()){
-        generateBoardNoMatches();
-        render();
-        toast('Board refreshed (no moves).');
-      }
-
-      setStatus('Ready');
-      updateHUD();
-    }
-
-    async function trySwap(a,b){
-      if (busy) return;
-      if (!isAdjacent(a,b)) return;
-      if (movesLeft <= 0){ endGame(); return; }
-
-      busy = true;
-      setStatus('Swapping');
-
-      clickBeep();
-      await animateSwap(a,b);
-      swapInBoard(a,b);
-
-      const { matches } = findMatches();
-      if (matches.size === 0){
-        badBeep();
-        toast('Swap must create a match.');
-        swapInBoard(a,b);
-        await animateSwap(a,b);
-        busy = false;
-        setStatus('Ready');
-        return;
-      }
-
-      movesLeft = Math.max(0, movesLeft - 1);
-      clearSelection();
-      render();
-
-      await resolveBoard(a,b);
-
-      busy = false;
-      if (movesLeft <= 0) endGame();
-    }
-
-    function endGame(){
-      setStatus('Done');
-      finalScoreLine.textContent = `Final Score: ${score}`;
-      overlayEl.classList.add('show');
-      beep(300, 0.08, 'sine', 0.05);
-      setTimeout(()=>beep(220, 0.10, 'sine', 0.04), 90);
-    }
-
-    function closeOverlay(){ overlayEl.classList.remove('show'); }
-
-    function getCellFromPoint(clientX, clientY){
-      const rect = boardEl.getBoundingClientRect();
-      const x = clientX - rect.left;
-      const y = clientY - rect.top;
-
-      const tile = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tile')) || 44;
-      const gap  = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gap')) || 8;
-      const pad  = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--board-pad')) || 14;
-
-      const innerX = x - pad;
-      const innerY = y - pad;
-      if (innerX < 0 || innerY < 0) return null;
-
-      const step = tile + gap;
-      const c = Math.floor(innerX / step);
-      const r = Math.floor(innerY / step);
-
-      const withinX = (innerX % step) <= tile;
-      const withinY = (innerY % step) <= tile;
-
-      if (!withinX || !withinY) return null;
-      if (!inBounds(r,c)) return null;
-      return {r,c};
-    }
-
-    function onPointerDown(e){
-      e.preventDefault();
-      if (busy) return;
-      if (overlayEl.classList.contains('show')) return;
-      if (settingsOverlay.classList.contains('show')) return;
-
-      if (soundOn) ensureAudio();
-
-      const cell = getCellFromPoint(e.clientX, e.clientY);
-      if (!cell) return;
-
-      drag.active = true;
-      drag.pointerId = e.pointerId;
-      drag.startCell = cell;
-      drag.startX = e.clientX;
-      drag.startY = e.clientY;
-
-      boardEl.setPointerCapture(e.pointerId);
-
-      if (!selected){
-        selected = cell;
-      } else {
-        if (selected.r === cell.r && selected.c === cell.c){
-          selected = null;
-        } else if (isAdjacent(selected, cell)){
-          const a = selected;
-          selected = null;
-          render();
-          trySwap(a, cell);
-          return;
-        } else {
-          selected = cell;
-        }
-      }
-      render();
-      clickBeep();
-    }
-
-    function onPointerMove(e){
-      if (!drag.active) return;
-      if (busy) return;
-      if (e.pointerId !== drag.pointerId) return;
-
-      const dx = e.clientX - drag.startX;
-      const dy = e.clientY - drag.startY;
-      const tile = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tile')) || 44;
-      const threshold = tile * 0.35;
-
-      if (Math.abs(dx) < threshold && Math.abs(dy) < threshold) return;
-
-      let dir;
-      if (Math.abs(dx) > Math.abs(dy)){
-        dir = dx > 0 ? {dr:0, dc:1} : {dr:0, dc:-1};
-      } else {
-        dir = dy > 0 ? {dr:1, dc:0} : {dr:-1, dc:0};
-      }
-
-      const a = drag.startCell;
-      const b = { r: a.r + dir.dr, c: a.c + dir.dc };
-      if (!inBounds(b.r,b.c)) return;
-
-      drag.active = false;
-      drag.pointerId = null;
-
-      selected = null;
-      render();
-      trySwap(a,b);
-    }
-
-    function onPointerUp(e){
-      if (!drag.active) return;
-      if (e.pointerId !== drag.pointerId) return;
-      drag.active = false;
-      drag.pointerId = null;
-    }
-
-    function showHint(){
-      if (busy) return;
-      if (overlayEl.classList.contains('show')) return;
-      if (settingsOverlay.classList.contains('show')) return;
-
-      toast('Tip: look for a swap that makes 3 in a row!');
-      beep(740, 0.05, 'triangle', 0.04);
-    }
-
-    function init(){
-      clampTileSize();
-
-      score = 0;
-      movesLeft = MAX_MOVES;
-      comboMult = 1;
-      selected = null;
-      busy = false;
-      closeOverlay();
-      settingsOverlay.classList.remove('show');
-      setStatus('Ready');
-
-      generateBoardNoMatches();
-
-      if (Math.random() < 0.55){
-        const c = Math.floor(Math.random() * COLS);
-        board[0][c] = makeCell(0, SPECIAL.CARGO);
-      }
-
-      buildBoardDOM();
-      render();
-
-      toast('New game started.');
-    }
-
-    // Settings menu handlers
-    function openSettings(){
-      settingsOverlay.classList.add('show');
-      clickBeep();
-    }
-    function closeSettings(){
-      settingsOverlay.classList.remove('show');
-      clickBeep();
-    }
-
-    settingsBtn.addEventListener('click', openSettings);
-    closeSettingsBtn.addEventListener('click', closeSettings);
-    closeSettingsBtn2.addEventListener('click', closeSettings);
-    resetBtnFromSettings.addEventListener('click', () => { closeSettings(); init(); });
-
-    // Buttons
-    newBtn.addEventListener('click', () => init());
-    hintBtn.addEventListener('click', () => showHint());
-    soundBtn.addEventListener('click', () => {
-      soundOn = !soundOn;
-      render();
-      toast(soundOn ? 'Sound on.' : 'Sound off.');
-      if (soundOn) clickBeep();
-    });
-    playAgainBtn.addEventListener('click', () => init());
-    closeOverlayBtn.addEventListener('click', () => closeOverlay());
-    closeOverlayBtn2.addEventListener('click', () => closeOverlay());
-
-    // Resize
-    let resizeTimer = null;
-    window.addEventListener('resize', () => {
-      clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => { clampTileSize(); }, 120);
-    });
-
-    // Start
-    init();
-  </script>
+  <script src="game.js"></script>
+  <script src="multiplayer.js"></script>
 </body>
 </html>

@@ -1,0 +1,542 @@
+/* multiplayer.js - Render (WebSocket) version
+   Minimal change: replaces Vercel /api calls with WS messages + server broadcasts. */
+(() => {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+
+  // UI
+  const roomCodeLabel = $('roomCodeLabel');
+  const connDot = $('connDot');
+  const connState = $('connState');
+
+  const oppScore = $('oppScore');
+  const timeLeft = $('timeLeft');
+  const roundLabel = $('roundLabel');
+
+  const hintBtn = $('hintBtn');
+  const soundBtn = $('soundBtn');
+  const leaveBtn = $('leaveBtn');
+  const settingsBtn = $('settingsBtn');
+  const copyRoomBtn = $('copyRoomBtn');
+
+  const homeOverlay = $('homeOverlay');
+  const lobbyOverlay = $('lobbyOverlay');
+  const startOverlay = $('startOverlay');
+  const resultOverlay = $('resultOverlay');
+  const settingsOverlay = $('settingsOverlay');
+
+  const closeHomeBtn = $('closeHomeBtn');
+  const closeLobbyBtn = $('closeLobbyBtn');
+  const closeResultBtn = $('closeResultBtn');
+  const closeSettingsBtn = $('closeSettingsBtn');
+  const closeSettingsBtn2 = $('closeSettingsBtn2');
+
+  const nameInput = $('nameInput');
+  const durationSelect = $('durationSelect');
+  const createRoomBtn = $('createRoomBtn');
+  const joinRoomBtn = $('joinRoomBtn');
+  const joinCodeInput = $('joinCodeInput');
+  const practiceBtn = $('practiceBtn');
+
+  const roomCodeBig = $('roomCodeBig');
+  const copyRoomBtn2 = $('copyRoomBtn2');
+  const leaveRoomBtn = $('leaveRoomBtn');
+  const playersList = $('playersList');
+  const readyBtn = $('readyBtn');
+  const unreadyBtn = $('unreadyBtn');
+  const lobbyMsg = $('lobbyMsg');
+
+  const countdownBig = $('countdownBig');
+
+  const finalYou = $('finalYou');
+  const finalOpp = $('finalOpp');
+  const winnerLine = $('winnerLine');
+  const playAgainBtn = $('playAgainBtn');
+  const backToLobbyBtn = $('backToLobbyBtn');
+  const resultMsg = $('resultMsg');
+
+  // state
+  let playerId = localStorage.getItem('cs_playerId') || null;
+  let playerName = localStorage.getItem('cs_playerName') || '';
+  let soundOn = localStorage.getItem('cs_soundOn');
+  soundOn = soundOn === null ? true : (soundOn === 'true');
+
+  let mode = 'home'; // home | practice | room
+  let roomCode = null;
+  let room = null;
+
+  // WebSocket
+  let ws = null;
+  let wsConnected = false;
+  let reconnectTimer = null;
+
+  // time sync
+  let serverOffsetMs = 0; // serverNow - Date.now()
+
+  // round tracking
+  let activeRoundIndex = null;
+  let finalSentForRound = null;
+
+  // smooth tick
+  let tickHandle = null;
+
+  // score throttling
+  let lastScoreSent = 0;
+  let scoreSendCooldownUntil = 0;
+
+  function nowServerEstimate() {
+    return Date.now() + serverOffsetMs;
+  }
+
+  function setConn(text, state) {
+    connState.textContent = text;
+    connDot.classList.remove('online', 'offline');
+    if (state === 'online') connDot.classList.add('online');
+    if (state === 'offline') connDot.classList.add('offline');
+  }
+
+  function showOverlay(which) {
+    homeOverlay.classList.toggle('show', which === 'home');
+    lobbyOverlay.classList.toggle('show', which === 'lobby');
+    startOverlay.classList.toggle('show', which === 'start');
+    resultOverlay.classList.toggle('show', which === 'result');
+    settingsOverlay.classList.toggle('show', which === 'settings');
+  }
+
+  function normalizeCode(s) {
+    return String(s || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+  }
+
+  function makeId() {
+    if (crypto && crypto.randomUUID) return crypto.randomUUID();
+    return 'p_' + Math.random().toString(16).slice(2) + '_' + Date.now().toString(16);
+  }
+
+  function setRoomUI(code, roomObj) {
+    roomCodeLabel.textContent = code || 'Offline';
+    roomCodeBig.textContent = code || '—';
+    copyRoomBtn.disabled = !code;
+    copyRoomBtn2.disabled = !code;
+    roundLabel.textContent = roomObj?.round?.index ? String(roomObj.round.index) : '—';
+
+    const opp = roomObj ? getOpponent(roomObj) : null;
+    oppScore.textContent = opp ? String(opp.score ?? 0) : '—';
+  }
+
+  async function copyRoomCode() {
+    if (!roomCode) return;
+    try { await navigator.clipboard.writeText(roomCode); } catch (_) {}
+  }
+
+  function setTimerDisplay(msLeft) {
+    if (msLeft == null) {
+      timeLeft.textContent = '—';
+      return;
+    }
+    const s = Math.max(0, Math.ceil(msLeft / 1000));
+    const mm = Math.floor(s / 60);
+    const ss = s % 60;
+    timeLeft.textContent = `${mm}:${String(ss).padStart(2, '0')}`;
+  }
+
+  function setSound(on) {
+    soundOn = !!on;
+    localStorage.setItem('cs_soundOn', String(soundOn));
+    soundBtn.textContent = `Sound: ${soundOn ? 'On' : 'Off'}`;
+    window.ColorSwapGame.setSoundEnabled(soundOn);
+  }
+
+  function renderPlayersList(roomObj) {
+    playersList.innerHTML = '';
+    const players = roomObj.players || [];
+    for (const p of players) {
+      const row = document.createElement('div');
+      row.className = 'playerRow';
+
+      const nm = document.createElement('div');
+      nm.className = 'playerName';
+      nm.textContent = (p.name || 'Player') + (p.id === playerId ? ' (You)' : '');
+
+      const badge = document.createElement('div');
+      badge.className = 'playerBadge' + (p.ready ? ' ready' : '');
+      badge.textContent = p.ready ? 'Ready' : 'Not ready';
+
+      row.appendChild(nm);
+      row.appendChild(badge);
+      playersList.appendChild(row);
+    }
+  }
+
+  function getOpponent(roomObj) {
+    const players = roomObj.players || [];
+    return players.find(p => p.id !== playerId) || null;
+  }
+
+  function connectWS() {
+    if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
+
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    const url = `${proto}://${location.host}/ws`;
+    ws = new WebSocket(url);
+
+    ws.addEventListener('open', () => {
+      wsConnected = true;
+      setConn(mode === 'room' ? 'Online' : 'Practice', mode === 'room' ? 'online' : 'offline');
+    });
+
+    ws.addEventListener('close', () => {
+      wsConnected = false;
+      if (mode === 'room') setConn('Reconnecting…', 'offline');
+      scheduleReconnect();
+    });
+
+    ws.addEventListener('error', () => {
+      wsConnected = false;
+      if (mode === 'room') setConn('Reconnecting…', 'offline');
+      scheduleReconnect();
+    });
+
+    ws.addEventListener('message', (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch { return; }
+
+      if (msg.type === 'hello' && msg.serverNow) {
+        serverOffsetMs = Number(msg.serverNow) - Date.now();
+        return;
+      }
+
+      if (msg.type === 'error') {
+        alert(msg.error || 'Server error');
+        return;
+      }
+
+      if ((msg.type === 'created' || msg.type === 'joined' || msg.type === 'state') && msg.room) {
+        if (msg.serverNow) serverOffsetMs = Number(msg.serverNow) - Date.now();
+        room = msg.room;
+        roomCode = room.code;
+        setRoomUI(roomCode, room);
+
+        if (room.round?.state === 'lobby') {
+          showOverlay('lobby');
+          renderPlayersList(room);
+          const players = room.players || [];
+          if (players.length < 2) lobbyMsg.textContent = 'Waiting for opponent…';
+          else lobbyMsg.textContent = 'Opponent joined. Ready up!';
+        }
+        return;
+      }
+    });
+  }
+
+  function scheduleReconnect() {
+    if (reconnectTimer) return;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      connectWS();
+      // if we were in a room, attempt to re-join automatically
+      if (mode === 'room' && roomCode && wsConnected) {
+        sendWS({ type: 'join', code: roomCode, playerId, playerName });
+      }
+    }, 900);
+  }
+
+  function sendWS(obj) {
+    if (!ws || ws.readyState !== 1) return;
+    ws.send(JSON.stringify(obj));
+  }
+
+  async function enterPractice() {
+    mode = 'practice';
+    roomCode = null;
+    room = null;
+    setConn('Practice', 'offline');
+    setRoomUI(null, null);
+    showOverlay(null);
+
+    window.ColorSwapGame.startNewRound();
+    window.ColorSwapGame.setLocked(false);
+    setTimerDisplay(null);
+    oppScore.textContent = '—';
+    roundLabel.textContent = '—';
+  }
+
+  async function createRoom() {
+    connectWS();
+    mode = 'room';
+
+    const durationSec = parseInt(durationSelect.value, 10) || 90;
+    const name = (nameInput.value || '').trim().slice(0, 16) || 'Player';
+    playerName = name;
+    localStorage.setItem('cs_playerName', playerName);
+
+    setConn('Connecting…', 'offline');
+    showOverlay('lobby');
+
+    sendWS({ type: 'create', playerId, playerName, durationSec });
+  }
+
+  async function joinRoom() {
+    connectWS();
+    mode = 'room';
+
+    const code = normalizeCode(joinCodeInput.value);
+    if (!code) throw new Error('Enter a room code.');
+
+    const name = (nameInput.value || '').trim().slice(0, 16) || 'Player';
+    playerName = name;
+    localStorage.setItem('cs_playerName', playerName);
+
+    setConn('Connecting…', 'offline');
+    showOverlay('lobby');
+
+    sendWS({ type: 'join', code, playerId, playerName });
+  }
+
+  async function leaveRoom() {
+    mode = 'home';
+    roomCode = null;
+    room = null;
+    activeRoundIndex = null;
+    finalSentForRound = null;
+
+    setConn('Practice', 'offline');
+    setRoomUI(null, null);
+    oppScore.textContent = '—';
+    setTimerDisplay(null);
+    roundLabel.textContent = '—';
+    showOverlay('home');
+    window.ColorSwapGame.setLocked(true);
+  }
+
+  async function setReady(ready) {
+    if (!roomCode) return;
+    sendWS({ type: 'ready', code: roomCode, playerId, playerName, ready: !!ready });
+  }
+
+  async function requestRematch() {
+    if (!roomCode) return;
+    sendWS({ type: 'rematch', code: roomCode, playerId, playerName });
+    // auto-ready like before
+    setTimeout(() => setReady(true), 80);
+  }
+
+  async function submitFinalIfNeeded() {
+    if (!room || !roomCode) return;
+    const r = room.round;
+    if (!r) return;
+
+    const roundKey = `${roomCode}:${r.index}`;
+    if (finalSentForRound === roundKey) return;
+
+    const myFinal = window.ColorSwapGame.getScore();
+    finalSentForRound = roundKey;
+    sendWS({ type: 'final', code: roomCode, playerId, playerName, finalScore: myFinal });
+  }
+
+  async function sendScoreThrottled() {
+    if (!room || !roomCode) return;
+    const r = room.round;
+    if (!r || r.state !== 'running') return;
+
+    const now = Date.now();
+    if (now < scoreSendCooldownUntil) return;
+
+    const sc = window.ColorSwapGame.getScore();
+    if (sc === lastScoreSent) return;
+
+    lastScoreSent = sc;
+    scoreSendCooldownUntil = now + 220;
+
+    sendWS({ type: 'score', code: roomCode, playerId, playerName, score: sc });
+  }
+
+  function tick() {
+    if (!room || !room.round) {
+      setTimerDisplay(null);
+      return;
+    }
+
+    const r = room.round;
+    const now = nowServerEstimate();
+
+    const opp = getOpponent(room);
+    oppScore.textContent = opp ? String(opp.score ?? 0) : '—';
+    roundLabel.textContent = String(r.index);
+
+    if (r.state === 'running') {
+      const startAt = r.startAt || now;
+      const endAt = r.endAt || now;
+
+      // new round start detection
+      if (activeRoundIndex !== r.index) {
+        activeRoundIndex = r.index;
+        finalSentForRound = null;
+        window.ColorSwapGame.startNewRound();
+        window.ColorSwapGame.setLocked(true);
+      }
+
+      if (now < startAt) {
+        showOverlay('start');
+        const sLeft = Math.max(0, Math.ceil((startAt - now) / 1000));
+        countdownBig.textContent = String(Math.min(9, sLeft));
+        setTimerDisplay(endAt - startAt);
+        window.ColorSwapGame.setLocked(true);
+      } else if (now >= startAt && now < endAt) {
+        showOverlay(null);
+        window.ColorSwapGame.setLocked(false);
+        setTimerDisplay(endAt - now);
+        sendScoreThrottled();
+      } else {
+        window.ColorSwapGame.setLocked(true);
+        setTimerDisplay(0);
+        submitFinalIfNeeded();
+      }
+    } else if (r.state === 'finished') {
+      window.ColorSwapGame.setLocked(true);
+      setTimerDisplay(0);
+
+      const me = (room.players || []).find(p => p.id === playerId);
+      const oppp = getOpponent(room);
+
+      const myFinal = me?.finalScore;
+      const oppFinal = oppp?.finalScore;
+
+      finalYou.textContent = String(myFinal ?? window.ColorSwapGame.getScore());
+      finalOpp.textContent = String(oppFinal ?? (oppp?.score ?? 0));
+
+      if (myFinal != null && oppFinal != null) {
+        let winText = 'Tie!';
+        if (myFinal > oppFinal) winText = 'You win!';
+        if (myFinal < oppFinal) winText = 'You lose!';
+        winnerLine.textContent = winText;
+        resultMsg.textContent = `Round ${r.index} complete. Click “Play Again” to run another round in this room.`;
+      } else {
+        winnerLine.textContent = 'Waiting…';
+        resultMsg.textContent = 'Waiting for opponent to finish…';
+      }
+
+      showOverlay('result');
+    } else {
+      // lobby
+      setTimerDisplay(null);
+      window.ColorSwapGame.setLocked(true);
+      showOverlay('lobby');
+      renderPlayersList(room);
+    }
+  }
+
+  function init() {
+    // player id
+    if (!playerId) {
+      playerId = makeId();
+      localStorage.setItem('cs_playerId', playerId);
+    }
+
+    // name
+    if (!playerName) playerName = 'Player';
+    nameInput.value = playerName;
+
+    // init game engine
+    window.ColorSwapGame.init({
+      boardId: 'board',
+      boardWrapId: 'boardWrap',
+      toastId: 'toast',
+      srId: 'srAnnounce',
+      scoreId: 'myScore',
+      comboId: 'comboLabel',
+      swapsId: 'swapsLabel',
+    });
+    window.ColorSwapGame.setLocked(true);
+    window.ColorSwapGame.setSoundEnabled(soundOn);
+
+    // game -> multiplayer score updates (throttled)
+    window.ColorSwapGame.onScoreChange(() => {
+      if (mode === 'room') sendScoreThrottled();
+    });
+
+    // buttons
+    hintBtn.addEventListener('click', () => window.ColorSwapGame.showHint());
+    soundBtn.addEventListener('click', () => setSound(!soundOn));
+
+    settingsBtn.addEventListener('click', () => showOverlay('settings'));
+    closeSettingsBtn.addEventListener('click', () => showOverlay(null));
+    closeSettingsBtn2.addEventListener('click', () => showOverlay(null));
+
+    copyRoomBtn.addEventListener('click', copyRoomCode);
+    copyRoomBtn2.addEventListener('click', copyRoomCode);
+
+    closeHomeBtn.addEventListener('click', () => showOverlay(null));
+    closeLobbyBtn.addEventListener('click', () => showOverlay(null));
+    closeResultBtn.addEventListener('click', () => showOverlay(null));
+
+    leaveBtn.addEventListener('click', () => {
+      if (mode === 'room') leaveRoom();
+      else showOverlay('home');
+    });
+
+    createRoomBtn.addEventListener('click', async () => {
+      try {
+        await createRoom();
+      } catch (err) {
+        alert(err.message || String(err));
+      }
+    });
+
+    joinRoomBtn.addEventListener('click', async () => {
+      try {
+        await joinRoom();
+      } catch (err) {
+        alert(err.message || String(err));
+      }
+    });
+
+    practiceBtn.addEventListener('click', () => {
+      showOverlay(null);
+      enterPractice();
+    });
+
+    joinCodeInput.addEventListener('input', () => {
+      joinCodeInput.value = normalizeCode(joinCodeInput.value);
+    });
+
+    nameInput.addEventListener('input', () => {
+      const v = (nameInput.value || '').slice(0, 16);
+      nameInput.value = v;
+      playerName = v || 'Player';
+      localStorage.setItem('cs_playerName', playerName);
+    });
+
+    readyBtn.addEventListener('click', () => setReady(true));
+    unreadyBtn.addEventListener('click', () => setReady(false));
+
+    leaveRoomBtn.addEventListener('click', leaveRoom);
+
+    playAgainBtn.addEventListener('click', async () => {
+      try {
+        await requestRematch();
+        showOverlay('lobby');
+      } catch (err) {
+        alert(err.message || String(err));
+      }
+    });
+
+    backToLobbyBtn.addEventListener('click', () => showOverlay('lobby'));
+
+    // start tick loop
+    if (tickHandle) clearInterval(tickHandle);
+    tickHandle = setInterval(tick, 120);
+
+    // initial UI
+    setSound(soundOn);
+    setConn('Practice', 'offline');
+    setTimerDisplay(null);
+    setRoomUI(null, null);
+    showOverlay('home');
+
+    // connect WS lazily (only needed for room), but safe to open now too:
+    connectWS();
+  }
+
+  window.addEventListener('load', init);
+})();
