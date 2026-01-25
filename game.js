@@ -108,6 +108,67 @@
     setTimeout(()=>beep(880, 0.05, 'triangle', 0.045), 55);
   };
 
+    // =========================
+  // Sprites (PNG/SVG loader)
+  // =========================
+  const SPRITE_URLS = {
+    // gems (map these 1:1 to your COLORS order)
+    gems: [
+      'assets/sprites/gems/arcane.png',     // 0
+      'assets/sprites/gems/water.png',      // 1
+      'assets/sprites/gems/nature.png',     // 2
+      'assets/sprites/gems/lightning.png',  // 3
+      'assets/sprites/gems/earth.png',      // 4
+      'assets/sprites/gems/fire.png',       // 5
+    ],
+
+    // specials
+    colorBomb: 'assets/sprites/specials/color_bomb.png',
+    cargo: 'assets/sprites/cargo/cargo.png',
+
+    // overlays (optional to wire later; leaving here so repo structure matches)
+    stripedH: 'assets/overlays/striped_h_512.svg',
+    stripedV: 'assets/overlays/striped_v_512.svg',
+    wrapped:  'assets/overlays/wrapped_512.svg',
+  };
+
+  const SPRITES = {
+    gems: [],
+    colorBomb: null,
+    cargo: null,
+    stripedH: null,
+    stripedV: null,
+    wrapped: null,
+    ready: false,
+  };
+
+  function loadImage(url){
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null); // fail soft: fallback to procedural draw
+      img.src = url;
+    });
+  }
+
+  async function loadSprites(){
+    // load gem set
+    const gemImgs = await Promise.all(SPRITE_URLS.gems.map(loadImage));
+    SPRITES.gems = gemImgs;
+
+    // load specials
+    SPRITES.colorBomb = await loadImage(SPRITE_URLS.colorBomb);
+    SPRITES.cargo = await loadImage(SPRITE_URLS.cargo);
+
+    // overlays (optional usage)
+    SPRITES.stripedH = await loadImage(SPRITE_URLS.stripedH);
+    SPRITES.stripedV = await loadImage(SPRITE_URLS.stripedV);
+    SPRITES.wrapped  = await loadImage(SPRITE_URLS.wrapped);
+
+    // ready if at least gems loaded
+    SPRITES.ready = SPRITES.gems.some(Boolean);
+  }
+
   // =========================
   // Helpers
   // =========================
@@ -348,7 +409,7 @@
     c.closePath();
   }
 
-  function drawGem(cell, x, y, size, alpha, selectedOn=false, hintOn=false){
+    function drawGem(cell, x, y, size, alpha, selectedOn=false, hintOn=false){
     const col = (cell.special === SPECIAL.CARGO) ? {a:'#ff9f2c', b:'#ffe46b'} : COLORS[cell.color];
     const r = size * 0.22;
     const inset = size * 0.10;
@@ -363,7 +424,60 @@
     ctx.filter = 'none';
     ctx.restore();
 
-    // gem body gradient with top-left highlight
+    // -------------------------
+    // SPRITE PATH (preferred)
+    // -------------------------
+    // Requires you to have a global SPRITES object:
+    // SPRITES.gems[colorIndex], SPRITES.colorBomb, SPRITES.cargo
+    // If not loaded yet, we fall back to procedural.
+    const pad = Math.max(1, Math.floor(size * 0.03));
+    const dx = x + pad, dy = y + pad, ds = size - pad*2;
+
+    let img = null;
+    if (cell.special === SPECIAL.BOMB) img = (SPRITES && SPRITES.colorBomb) ? SPRITES.colorBomb : null;
+    else if (cell.special === SPECIAL.CARGO) img = (SPRITES && SPRITES.cargo) ? SPRITES.cargo : null;
+    else img = (SPRITES && SPRITES.gems && SPRITES.gems[cell.color]) ? SPRITES.gems[cell.color] : null;
+
+    if (img){
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(img, dx, dy, ds, ds);
+      ctx.restore();
+
+      // special overlays (keep your procedural ones for now unless you wire SVGs)
+      if (cell.special === SPECIAL.STRIPED_H) drawStripes(x, y, size, true, alpha);
+      if (cell.special === SPECIAL.STRIPED_V) drawStripes(x, y, size, false, alpha);
+      if (cell.special === SPECIAL.WRAPPED) drawWrapped(x, y, size, alpha);
+
+      // selection / hint glow (same as before)
+      if (selectedOn){
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.shadowColor = rgba(col.b, 0.85);
+        ctx.shadowBlur = 18;
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+        ctx.lineWidth = 3;
+        roundRect(ctx, x+2, y+2, size-4, size-4, r);
+        ctx.stroke();
+        ctx.restore();
+      } else if (hintOn){
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.shadowColor = 'rgba(255,255,255,0.65)';
+        ctx.shadowBlur = 14;
+        ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+        ctx.lineWidth = 3;
+        roundRect(ctx, x+3, y+3, size-6, size-6, r);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      return; // IMPORTANT: don’t draw the procedural gem body underneath
+    }
+
+    // -------------------------
+    // PROCEDURAL FALLBACK (your original)
+    // -------------------------
     ctx.save();
     ctx.globalAlpha = alpha;
 
@@ -634,7 +748,7 @@
   // =========================
   // Init
   // =========================
-  function init(opts){
+  async function init(opts){
     ui = opts || {};
     boardWrap = document.getElementById(ui.boardWrapId || 'boardWrap');
     toastEl = document.getElementById(ui.toastId || 'toast');
@@ -666,7 +780,10 @@
     clampTileSize();
     resizeCanvasToFit();
 
-        // Real board bootstrap
+           // Load sprites (soft-fail). Don't block game forever if something is missing.
+    await loadSprites();
+
+    // Real board bootstrap
     generateBoardNoMatches();
     spawnCargoAtTop();
     syncAnimTargetsFromBoard();
