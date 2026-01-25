@@ -1,7 +1,4 @@
-/* game.js (Canvas upgrade) - Part 1/3
-   Canvas renderer + animation system (procedural gems for now), keeps API for multiplayer.js.
-   Next parts will include: core match logic + special rules integration + input swap/drag handling.
-*/
+
 (() => {
   'use strict';
 
@@ -672,29 +669,233 @@
     ctx.restore();
   }
 
+    // =========================
+  // JUICE SYSTEM (particles + beams + shockwaves + shake)
+  // =========================
+  const JUICE = {
+    particles: [],
+    beams: [],
+    shockwaves: [],
+    shakeT: 0,
+    shakeAmp: 0,
+  };
+
+  function rand(min, max){ return min + Math.random() * (max - min); }
+
+  function addShake(amount = 6, duration = 0.12){
+    JUICE.shakeAmp = Math.max(JUICE.shakeAmp, amount);
+    JUICE.shakeT = Math.max(JUICE.shakeT, duration);
+  }
+
+  function spawnSparkBurst(px, py, count = 14, power = 1){
+    for (let i=0; i<count; i++){
+      const a = Math.random() * Math.PI * 2;
+      const sp = rand(120, 320) * power;
+      JUICE.particles.push({
+        x: px, y: py,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        life: rand(0.18, 0.34),
+        t: 0,
+        size: rand(2, 5) * power,
+        rot: rand(0, Math.PI*2),
+        vr: rand(-8, 8),
+        kind: 'spark'
+      });
+    }
+  }
+
+  function spawnPopRing(px, py, r0, r1, duration=0.18){
+    JUICE.shockwaves.push({
+      x: px, y: py,
+      r0, r1,
+      t: 0,
+      life: duration,
+      kind: 'ring'
+    });
+  }
+
+  function spawnBeamRow(row, yCenter, widthPx, duration=0.18){
+    JUICE.beams.push({
+      kind: 'row',
+      row,
+      x0: 0,
+      y: yCenter,
+      w: widthPx,
+      t: 0,
+      life: duration,
+    });
+  }
+
+  function spawnBeamCol(col, xCenter, heightPx, duration=0.18){
+    JUICE.beams.push({
+      kind: 'col',
+      col,
+      x: xCenter,
+      y0: 0,
+      h: heightPx,
+      t: 0,
+      life: duration,
+    });
+  }
+
+  function juiceUpdate(dt){
+    // particles
+    for (let i=JUICE.particles.length-1; i>=0; i--){
+      const p = JUICE.particles[i];
+      p.t += dt;
+      if (p.t >= p.life){
+        JUICE.particles.splice(i,1);
+        continue;
+      }
+      const k = 1 - (p.t / p.life);
+      // mild gravity + damping
+      p.vx *= Math.pow(0.001, dt); // strong damping but dt-safe
+      p.vy += 420 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.rot += p.vr * dt;
+      p.size = Math.max(0.5, p.size * (0.985 + 0.02*k));
+    }
+
+    // beams
+    for (let i=JUICE.beams.length-1; i>=0; i--){
+      const b = JUICE.beams[i];
+      b.t += dt;
+      if (b.t >= b.life) JUICE.beams.splice(i,1);
+    }
+
+    // shockwaves
+    for (let i=JUICE.shockwaves.length-1; i>=0; i--){
+      const s = JUICE.shockwaves[i];
+      s.t += dt;
+      if (s.t >= s.life) JUICE.shockwaves.splice(i,1);
+    }
+
+    // shake
+    if (JUICE.shakeT > 0){
+      JUICE.shakeT -= dt;
+      JUICE.shakeAmp *= Math.pow(0.001, dt);
+      if (JUICE.shakeT <= 0){
+        JUICE.shakeT = 0;
+        JUICE.shakeAmp = 0;
+      }
+    }
+  }
+
+  function easeOutCubic(t){ return 1 - Math.pow(1 - t, 3); }
+  function easeOutBack(t){
+    const c1 = 1.70158, c3 = c1 + 1;
+    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  }
+
+  function juiceDraw(ctx){
+    // BEAMS (screen-space additive)
+    if (JUICE.beams.length){
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      for (const b of JUICE.beams){
+        const t = Math.min(1, b.t / b.life);
+        const a = (1 - t) * 0.75;
+        const w = (1 - t) * 26 + 12; // thick → thin
+        const blur = (1 - t) * 14 + 8;
+
+        ctx.globalAlpha = a;
+        ctx.shadowColor = 'rgba(255,248,230,0.75)';
+        ctx.shadowBlur = blur;
+
+        // bright core
+        ctx.fillStyle = 'rgba(255,248,230,0.75)';
+        if (b.kind === 'row'){
+          ctx.fillRect(0, b.y - w*0.5, b.w, w);
+          ctx.globalAlpha = a * 0.35;
+          ctx.fillStyle = 'rgba(255,231,176,0.55)';
+          ctx.fillRect(0, b.y - w*1.1, b.w, w*2.2);
+        } else {
+          ctx.fillRect(b.x - w*0.5, 0, w, b.h);
+          ctx.globalAlpha = a * 0.35;
+          ctx.fillStyle = 'rgba(255,231,176,0.55)';
+          ctx.fillRect(b.x - w*1.1, 0, w*2.2, b.h);
+        }
+      }
+      ctx.restore();
+    }
+
+    // SHOCKWAVES
+    if (JUICE.shockwaves.length){
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      for (const s of JUICE.shockwaves){
+        const t = Math.min(1, s.t / s.life);
+        const e = easeOutCubic(t);
+        const r = s.r0 + (s.r1 - s.r0) * e;
+        const a = (1 - t) * 0.55;
+
+        ctx.globalAlpha = a;
+        ctx.strokeStyle = 'rgba(255,248,230,0.75)';
+        ctx.lineWidth = 10 * (1 - t) + 2;
+        ctx.shadowColor = 'rgba(255,231,176,0.6)';
+        ctx.shadowBlur = 18 * (1 - t) + 6;
+
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, r, 0, Math.PI*2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // PARTICLES
+    if (JUICE.particles.length){
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      for (const p of JUICE.particles){
+        const t = Math.min(1, p.t / p.life);
+        const a = (1 - t) * 0.9;
+        ctx.globalAlpha = a;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = 'rgba(255,248,230,0.85)';
+        ctx.shadowColor = 'rgba(255,231,176,0.7)';
+        ctx.shadowBlur = 10;
+        ctx.fillRect(-p.size*0.6, -p.size*0.15, p.size*1.2, p.size*0.3);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+  }
+
   // =========================
   // Render loop
   // =========================
   const hintSet = new Set(); // stores "r,c" for hint highlight
 
-  function renderFrame(){
+    function renderFrame(){
     if (!ctx || !canvas) return;
 
     // clear
     ctx.clearRect(0, 0, canvas.width / DPR, canvas.height / DPR);
 
-    // draw board panel at (0,0) inside canvas
+    // board-wide shake
+    const shakeX = (JUICE.shakeT > 0) ? (Math.random()*2-1) * JUICE.shakeAmp : 0;
+    const shakeY = (JUICE.shakeT > 0) ? (Math.random()*2-1) * JUICE.shakeAmp : 0;
+
+    ctx.save();
+    ctx.translate(shakeX, shakeY);
+
+    // panel
     drawBoardPanel();
 
-    // draw tiles
+    // tiles
     for (let r=0; r<ROWS; r++){
       for (let c=0; c<COLS; c++){
         const cell = board[r]?.[c];
         if (!cell) continue;
 
         const a = animMap.get(cell.id);
-        const px = a ? a.x : cellToXY(r,c).x;
-        const py = a ? a.y : cellToXY(r,c).y;
+        const pos = cellToXY(r,c);
+        const px = a ? a.x : pos.x;
+        const py = a ? a.y : pos.y;
         const sc = a ? a.scale : 1;
         const al = a ? a.alpha : 1;
         const sh = a ? a.shake : 0;
@@ -704,12 +905,35 @@
         const isHint = hintSet.has(k);
 
         ctx.save();
-        // shake
+
+        // per-tile shake
         if (sh !== 0){
           const sx = (Math.random()*2 - 1) * sh;
           const sy = (Math.random()*2 - 1) * sh;
           ctx.translate(sx, sy);
         }
+
+        // scale around tile center
+        const cx = px + tilePx*0.5;
+        const cy = py + tilePx*0.5;
+        ctx.translate(cx, cy);
+        ctx.scale(sc, sc);
+        ctx.translate(-cx, -cy);
+
+        drawGem(cell, px, py, tilePx, al, isSel, isHint);
+
+        ctx.restore();
+      }
+    }
+
+    // end board shake transform
+    ctx.restore();
+
+    // juice on top of everything
+    juiceDraw(ctx);
+  }
+
+
         // scale around center
         const cx = px + tilePx*0.5;
         const cy = py + tilePx*0.5;
@@ -724,15 +948,16 @@
   }
 
   function tick(t){
-    if (!lastT) lastT = t;
-    const dt = clamp((t - lastT) / 1000, 0, 0.05);
-    lastT = t;
+  if (!lastT) lastT = t;
+  const dt = clamp((t - lastT) / 1000, 0, 0.05);
+  lastT = t;
 
-    stepAnim(dt);
-    renderFrame();
+  stepAnim(dt);
+  juiceUpdate(dt);   // 👈 ADD THIS
+  renderFrame();
 
-    raf = requestAnimationFrame(tick);
-  }
+  raf = requestAnimationFrame(tick);
+}
 
   function startRAF(){
     stopRAF();
@@ -1239,9 +1464,15 @@
   // =========================
   // Special expansion on clear (wrapped double blast)
   // =========================
-  function expandSpecialClear(clearSet){
+   function expandSpecialClear(clearSet){
     let changed = true;
     const wrappedBlasts = [];
+
+    // helper to convert board cell (r,c) to canvas center
+    const centerOf = (r, c) => ({
+      x: padPx + c * (tilePx + gapPx) + tilePx * 0.5,
+      y: padPx + r * (tilePx + gapPx) + tilePx * 0.5
+    });
 
     while (changed){
       changed = false;
@@ -1254,20 +1485,53 @@
         if (cell.special === SPECIAL.CARGO) continue;
 
         if (cell.special === SPECIAL.STRIPED_H){
+          // Clear logic
           addRow(clearSet, r);
+
+          // JUICE: row beam + small shake
+          const yCenter = padPx + r * (tilePx + gapPx) + tilePx * 0.5;
+          spawnBeamRow(r, yCenter, boardPx, 0.18);
+          addShake(7, 0.10);
+
           cell.special = SPECIAL.NONE;
           changed = true;
+
         } else if (cell.special === SPECIAL.STRIPED_V){
+          // Clear logic
           addCol(clearSet, c);
+
+          // JUICE: col beam + small shake
+          const xCenter = padPx + c * (tilePx + gapPx) + tilePx * 0.5;
+          spawnBeamCol(c, xCenter, boardPx, 0.18);
+          addShake(7, 0.10);
+
           cell.special = SPECIAL.NONE;
           changed = true;
+
         } else if (cell.special === SPECIAL.WRAPPED){
+          // Clear logic (first blast)
           add3x3(clearSet, r, c);
           wrappedBlasts.push({r,c});
           cell.special = SPECIAL.NONE;
           changed = true;
+
+          // JUICE: shockwave + burst + bigger shake
+          const p = centerOf(r,c);
+          spawnPopRing(p.x, p.y, tilePx * 0.18, tilePx * 1.05, 0.22);
+          spawnPopRing(p.x, p.y, tilePx * 0.35, tilePx * 1.35, 0.28);
+          spawnSparkBurst(p.x, p.y, 22, 1.25);
+          addShake(10, 0.12);
+
         } else if (cell.special === SPECIAL.BOMB){
+          // Clear logic: remove all of a target color
           const target = cell.color;
+          const p = centerOf(r,c);
+
+          // JUICE: bomb flare (spark + ring, subtle shake)
+          spawnSparkBurst(p.x, p.y, 26, 1.35);
+          spawnPopRing(p.x, p.y, tilePx * 0.20, tilePx * 1.55, 0.28);
+          addShake(10, 0.14);
+
           for (let rr=0; rr<ROWS; rr++){
             for (let cc=0; cc<COLS; cc++){
               const other = board[rr][cc];
@@ -1282,9 +1546,18 @@
       }
     }
 
-    // second wrapped blast
+    // second wrapped blast (no special tile anymore, but we can juice it again)
     for (const w of wrappedBlasts){
       add3x3(clearSet, w.r, w.c);
+
+      // JUICE: second shockwave (slightly smaller)
+      const p = {
+        x: padPx + w.c * (tilePx + gapPx) + tilePx * 0.5,
+        y: padPx + w.r * (tilePx + gapPx) + tilePx * 0.5
+      };
+      spawnPopRing(p.x, p.y, tilePx * 0.12, tilePx * 1.10, 0.22);
+      spawnSparkBurst(p.x, p.y, 14, 1.05);
+      addShake(6, 0.10);
     }
   }
 
@@ -1376,9 +1649,11 @@
     await sleep(DROP_MS);
   }
 
-  async function animateClearCanvas(keys){
+    async function animateClearCanvas(keys){
     // Pop: scale up slightly then fade/shrink
     const t0 = performance.now();
+
+    // JUICE per cleared tile (center burst)
     for (const key of keys){
       const [r,c] = key.split(',').map(Number);
       const cell = board[r]?.[c];
@@ -1388,6 +1663,12 @@
       ensureAnimForCell(cell, r, c);
       const a = animMap.get(cell.id);
       if (!a) continue;
+
+      const px = a.x + tilePx * 0.5;
+      const py = a.y + tilePx * 0.5;
+      spawnSparkBurst(px, py, 10, 1);
+      spawnPopRing(px, py, tilePx*0.12, tilePx*0.55, 0.16);
+
       a.tScale = 1.12;
       a.tAlpha = 0.0;
       a.tShake = Math.max(a.tShake, 1.2);
@@ -1404,6 +1685,18 @@
       if (!a) continue;
       a.tScale = 0.55;
     }
+
+    // optional: bigger clear -> little screen shake
+    if (keys.size >= 7){
+      addShake(6 + keys.size * 0.2, 0.12);
+    }
+
+    // finish
+    const elapsed = performance.now() - t0;
+    const remain = Math.max(0, CLEAR_MS - elapsed);
+    await sleep(remain);
+  }
+
 
     // finish
     const elapsed = performance.now() - t0;
