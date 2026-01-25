@@ -632,21 +632,6 @@
   }
 
   // =========================
-  // Board bootstrap (temporary)
-  // =========================
-  function generateBoardNoMatches(){
-    board = Array.from({length: ROWS}, ()=>Array(COLS).fill(null));
-    for (let r=0; r<ROWS; r++){
-      for (let c=0; c<COLS; c++){
-        board[r][c] = makeCell(randColor(), SPECIAL.NONE);
-      }
-    }
-    // one cargo for visual
-    board[0][Math.floor(Math.random()*COLS)] = makeCell(0, SPECIAL.CARGO);
-    syncAnimTargetsFromBoard();
-  }
-
-  // =========================
   // Init
   // =========================
   function init(opts){
@@ -681,8 +666,15 @@
     clampTileSize();
     resizeCanvasToFit();
 
-    // placeholder board (Part 2 will replace with your no-pre-match generator + rules)
+        // Real board bootstrap
     generateBoardNoMatches();
+    spawnCargoAtTop();
+    syncAnimTargetsFromBoard();
+    setAnimInstantToTargets();
+
+    // Input
+    wireInput();
+
 
     // HUD
     setScore(0);
@@ -700,47 +692,20 @@
     });
 
     startRAF();
-    locked = true; // multiplayer controls unlocks later
+    locked = false; // multiplayer controls unlocks later
   }
 
   // =========================
   // Public API (same surface)
   // =========================
-  function startNewRound(){
-    hintSet.clear();
-clearSelection();
-busy = false;
-locked = false;
-
-setScore(0);
-setSwaps(0);
-setCombo(1);
-
-animMap.clear();
-generateBoardNoMatches();
-spawnCargoAtTop();
-syncAnimTargetsFromBoard();
-setAnimInstantToTargets();
-  }
-
+    // startNewRound() and showHint() are defined later (Part 2 versions).
+  // Keep only setLocked here.
   function setLocked(isLocked){
     locked = !!isLocked;
     if (locked){
       hintSet.clear();
       clearSelection();
     }
-  }
-
-  function showHint(){
-    // Part 3 will implement real hint logic; for now just flash two random cells
-    hintSet.clear();
-    const a = { r: Math.floor(Math.random()*ROWS), c: Math.floor(Math.random()*COLS) };
-    const b = { r: a.r, c: clamp(a.c+1, 0, COLS-1) };
-    hintSet.add(`${a.r},${a.c}`);
-    hintSet.add(`${b.r},${b.c}`);
-    toast('Hint highlighted!');
-    beep(740, 0.05, 'triangle', 0.04);
-    setTimeout(()=>hintSet.clear(), 900);
   }
 
   function setSoundEnabled(on){
@@ -768,16 +733,8 @@ setAnimInstantToTargets();
     onComboChange,
     clampTileSize,
   };
-})();
 
-/* game.js (Canvas upgrade) - Part 2/3
-   Paste this into the SAME IIFE from Part 1, replacing the placeholder board logic
-   and adding the core rules/combos/cascades. Part 3 will add pointer drag + tap swap input.
-*/
-
-  // =========================
-  // Candy Crush special helpers (logic)
-  // =========================
+  
   function isStriped(cell){ return cell.special === SPECIAL.STRIPED_H || cell.special === SPECIAL.STRIPED_V; }
   function isWrapped(cell){ return cell.special === SPECIAL.WRAPPED; }
   function isBomb(cell){ return cell.special === SPECIAL.BOMB; }
@@ -1497,24 +1454,7 @@ beep(740, 0.05, 'triangle', 0.04);
 setTimeout(()=>hintSet.clear(), 1000);
 
   }
-  
 
-  // =========================
-  // IMPORTANT: Update Part 1 init() placeholder generator call
-  // Replace generateBoardNoMatches(); with:
-  // =========================
-  
-    generateBoardNoMatches();
-    spawnCargoAtTop();
-    syncAnimTargetsFromBoard();
-    setAnimInstantToTargets();
-  
-
-/* game.js (Canvas upgrade) - Part 3/3
-   Input + swap execution glue.
-   Paste this into the SAME IIFE after Part 2 code.
-   Then apply the small “replace these functions” notes from Part 2 (startNewRound/showHint/init changes).
-*/
 
   // =========================
   // Drag / tap interaction (pointer events on canvas)
@@ -1711,17 +1651,21 @@ setTimeout(()=>hintSet.clear(), 1000);
     clearSelection();
 
     // This matters: pass swapA/swapB so special placement prefers dragged-to tile (swapB)
-    await resolveBoard(a, b);
+        await resolveBoard(a, b);
 
     busy = false;
   }
 
+  // Wire canvas pointer input (must be inside IIFE so it can see canvas/etc.)
+  function wireInput(){
+    if (!canvas) return;
     canvas.addEventListener('pointerdown', onPointerDown, { passive:false });
     canvas.addEventListener('pointermove', onPointerMove, { passive:false });
     canvas.addEventListener('pointerup', onPointerUp, { passive:true });
     canvas.addEventListener('pointercancel', onPointerUp, { passive:true });
-  
+  }
 
-  // =========================
-  // Also replace Part 1 placeholder board generator usage as noted in Part 2.
-  // =========================
+  // Patch: call wireInput once canvas exists
+  // (We call it from init at the end; see Error 4 fix.)
+
+})(); 
