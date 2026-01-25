@@ -1310,13 +1310,29 @@
   // =========================
   // Candy Crush special swaps
   // =========================
+    // =========================
+  // Candy Crush special swaps (swap-time resolution)
+  // Option B: only bombs can be swapped without a match;
+  // special+special combos ALWAYS resolve here.
+  // =========================
   function buildSpecialSwapClear(a, b){
     const A = board[a.r][a.c];
     const B = board[b.r][b.c];
     if (!A || !B) return null;
     if (A.special === SPECIAL.CARGO || B.special === SPECIAL.CARGO) return null;
 
+    // Only handle when BOTH are specials (combo swap)
+    if (!(isSpecial(A) && isSpecial(B))) return null;
+
+    // Center effects on the dragged-to tile (b) for consistency
+    const center = b;
+
     const clear = new Set();
+
+    const aH = A.special === SPECIAL.STRIPED_H;
+    const aV = A.special === SPECIAL.STRIPED_V;
+    const bH = B.special === SPECIAL.STRIPED_H;
+    const bV = B.special === SPECIAL.STRIPED_V;
 
     const aStriped = isStriped(A);
     const bStriped = isStriped(B);
@@ -1325,6 +1341,7 @@
     const aBomb = isBomb(A);
     const bBomb = isBomb(B);
 
+    // Bomb + Bomb: clear whole board (except cargo later)
     if (aBomb && bBomb){
       addWholeBoard(clear);
       clear.add(`${a.r},${a.c}`);
@@ -1332,11 +1349,13 @@
       return { clear, type: 'bomb+bomb' };
     }
 
+    // Bomb + (Striped/Wrapped/Color)
     if (aBomb || bBomb){
       const bombPos = aBomb ? a : b;
       const otherPos = aBomb ? b : a;
       const otherCell = aBomb ? B : A;
 
+      // Bomb + Striped: turn all of that color into striped, then trigger them
       if (isStriped(otherCell)){
         const color = otherCell.color;
         for (let r=0; r<ROWS; r++){
@@ -1345,7 +1364,7 @@
             if (!cell || cell.special === SPECIAL.CARGO) continue;
             if (cell.color === color){
               cell.special = randomStripedSpecial();
-              clear.add(`${r},${c}`);
+              clear.add(`${r},${c}`); // will expand in expandSpecialClear
             }
           }
         }
@@ -1354,6 +1373,7 @@
         return { clear, type: 'bomb+striped' };
       }
 
+      // Bomb + Wrapped: turn all of that color into wrapped, then trigger them
       if (isWrapped(otherCell)){
         const color = otherCell.color;
         for (let r=0; r<ROWS; r++){
@@ -1362,7 +1382,7 @@
             if (!cell || cell.special === SPECIAL.CARGO) continue;
             if (cell.color === color){
               cell.special = SPECIAL.WRAPPED;
-              clear.add(`${r},${c}`);
+              clear.add(`${r},${c}`); // will expand in expandSpecialClear
             }
           }
         }
@@ -1371,38 +1391,68 @@
         return { clear, type: 'bomb+wrapped' };
       }
 
-      // bomb + normal color
-      const color = otherCell.color;
-      for (let r=0; r<ROWS; r++){
-        for (let c=0; c<COLS; c++){
-          const cell = board[r][c];
-          if (!cell || cell.special === SPECIAL.CARGO) continue;
-          if (cell.color === color) clear.add(`${r},${c}`);
+      // Bomb + Color: clear all tiles of that color
+      {
+        const color = otherCell.color;
+        for (let r=0; r<ROWS; r++){
+          for (let c=0; c<COLS; c++){
+            const cell = board[r][c];
+            if (!cell || cell.special === SPECIAL.CARGO) continue;
+            if (cell.color === color) clear.add(`${r},${c}`);
+          }
         }
+        clear.add(`${bombPos.r},${bombPos.c}`);
+        clear.add(`${otherPos.r},${otherPos.c}`);
+        return { clear, type: 'bomb+color' };
       }
-      clear.add(`${bombPos.r},${bombPos.c}`);
-      clear.add(`${otherPos.r},${otherPos.c}`);
-      return { clear, type: 'bomb+color' };
     }
 
+    // Striped + Striped:
+    // - H+V => cross at center
+    // - H+H => 3 rows centered on center.r
+    // - V+V => 3 cols centered on center.c
     if (aStriped && bStriped){
-      addRow(clear, a.r);
-      addCol(clear, a.c);
-      addRow(clear, b.r);
-      addCol(clear, b.c);
+      if ((aH && bV) || (aV && bH)){
+        addRow(clear, center.r);
+        addCol(clear, center.c);
+        clear.add(`${center.r},${center.c}`);
+        clear.add(`${a.r},${a.c}`);
+        clear.add(`${b.r},${b.c}`);
+        return { clear, type: 'striped+striped-cross' };
+      }
+
+      if (aH && bH){
+        for (let dr=-1; dr<=1; dr++){
+          const rr = center.r + dr;
+          if (inBounds(rr, 0)) addRow(clear, rr);
+        }
+        clear.add(`${a.r},${a.c}`);
+        clear.add(`${b.r},${b.c}`);
+        return { clear, type: 'striped+striped-3rows' };
+      }
+
+      if (aV && bV){
+        for (let dc=-1; dc<=1; dc++){
+          const cc = center.c + dc;
+          if (inBounds(0, cc)) addCol(clear, cc);
+        }
+        clear.add(`${a.r},${a.c}`);
+        clear.add(`${b.r},${b.c}`);
+        return { clear, type: 'striped+striped-3cols' };
+      }
+
+      // safety fallback (shouldn't hit)
+      addRow(clear, center.r);
+      addCol(clear, center.c);
       clear.add(`${a.r},${a.c}`);
       clear.add(`${b.r},${b.c}`);
-      return { clear, type: 'striped+striped' };
+      return { clear, type: 'striped+striped-fallback' };
     }
 
+    // Wrapped + Wrapped: big 5x5 centered on center
     if (aWrapped && bWrapped){
-      for (let rr=a.r-2; rr<=a.r+2; rr++){
-        for (let cc=a.c-2; cc<=a.c+2; cc++){
-          if (inBounds(rr,cc)) clear.add(`${rr},${cc}`);
-        }
-      }
-      for (let rr=b.r-2; rr<=b.r+2; rr++){
-        for (let cc=b.c-2; cc<=b.c+2; cc++){
+      for (let rr=center.r-2; rr<=center.r+2; rr++){
+        for (let cc=center.c-2; cc<=center.c+2; cc++){
           if (inBounds(rr,cc)) clear.add(`${rr},${cc}`);
         }
       }
@@ -1411,8 +1461,8 @@
       return { clear, type: 'wrapped+wrapped' };
     }
 
+    // Wrapped + Striped: 3 rows + 3 cols centered on center
     if ((aStriped && bWrapped) || (aWrapped && bStriped)){
-      const center = bWrapped ? b : a;
       for (let dr=-1; dr<=1; dr++){
         const rr = center.r + dr;
         if (inBounds(rr,0)) addRow(clear, rr);
@@ -1428,6 +1478,7 @@
 
     return null;
   }
+
 
     function buildSingleSpecialSwapClear(a, b){
     const A = board[a.r][a.c];
