@@ -140,6 +140,8 @@
     stripedH: 'assets/overlays/striped_h_512.svg',
     stripedV: 'assets/overlays/striped_v_512.svg',
     wrapped:  'assets/overlays/wrapped_512.svg',
+    ice1:  'assets/overlays/ice_1.svg',
+    ice2:  'assets/overlays/ice_2.svg',
   };
 
   const SPRITES = {
