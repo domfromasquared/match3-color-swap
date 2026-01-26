@@ -41,7 +41,7 @@
   const CASCADE_PAUSE_MS = 55;
 
   // Canvas feel
-  const FLOAT = {amp: 0.8, speed: 0.3};
+  const FLOAT = {amp: 0.4, speed: 0.2};
   const DROP_EASE = 14;      // higher = snappier
   const SWAP_EASE = 18;
   const CLEAR_EASE = 16;
@@ -1205,11 +1205,16 @@ function checkGoalsAndCelebrate(){
           ctx.translate(sx, sy);
         }
 
-        // idle float (deterministic per tile id)
-        const phase = (cell.id * 0.37) % (Math.PI * 2);
-        const floatY = Math.sin(nowT * FLOAT.speed * Math.PI * 2 + phase) * FLOAT.amp;
-        const floatX = Math.cos(nowT * FLOAT.speed * 0.7 * Math.PI * 2 + phase) * (FLOAT.amp * 0.35);
-        ctx.translate(floatX, floatY);
+        // idle float (visual only): skip locked/blocker tiles (cargo, cargo2 parts, iced cells)
+const iced = (iceMap?.[r]?.[c] ?? 0) > 0;
+const locked = (cell.special === SPECIAL.CARGO) || isCargo2(cell) || iced;
+
+if (!locked){
+  const phase = (cell.id * 0.37) % (Math.PI * 2);
+  const floatY = Math.sin(nowT * FLOAT.speed * Math.PI * 2 + phase) * FLOAT.amp;
+  const floatX = Math.cos(nowT * FLOAT.speed * 0.7 * Math.PI * 2 + phase) * (FLOAT.amp * 0.35);
+  ctx.translate(floatX, floatY);
+}
 
         // scale around tile center
         const cx = px + tilePx*0.5;
@@ -2470,9 +2475,10 @@ setTimeout(()=>hintSet.clear(), 1000);
       await clearMatches(singleSpecial.clear);
 
       dropTiles();
+      settleCargoGravity();     
+      settleCargo2Gravity();    
+      dropTiles();             
       refillTiles();
-      settleCargoGravity();      // ADD THIS
-      settleCargo2Gravity();
       syncAnimTargetsFromBoard();
       await animateDropCanvas();
 
