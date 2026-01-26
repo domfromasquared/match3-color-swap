@@ -246,20 +246,34 @@
     ws.send(JSON.stringify(obj));
   }
 
-  async function enterPractice() {
-    mode = 'practice';
-    roomCode = null;
-    room = null;
-    setConn('Practice', 'offline');
-    setRoomUI(null, null);
-    showOverlay(null);
+  function enterPractice(durationSec) {
+  mode = 'practice';
+  roomCode = null;
+  room = null;
+  activeRoundIndex = null;
+  finalSentForRound = null;
 
-    window.ColorSwapGame.startNewRound();
-    window.ColorSwapGame.setLocked(false);
-    setTimerDisplay(null);
-    oppScore.textContent = '—';
-    roundLabel.textContent = '—';
-  }
+  practiceDurationSec = parseInt(durationSec, 10) || 90;
+  practiceEndAt = Date.now() + practiceDurationSec * 1000;
+  practiceFinished = false;
+
+  setConn('Practice', 'offline');
+  setRoomUI(null, null);
+  showOverlay(null);
+
+  window.ColorSwapGame.startNewRound();
+  window.ColorSwapGame.setLocked(false);
+
+  // goals can scale with time
+  window.ColorSwapGame.setGoals({
+    pointsGoal: Math.max(3000, Math.round(practiceDurationSec * 60)), // ~60 pts/sec baseline
+    cargoGoal: practiceDurationSec >= 90 ? 3 : 2,
+  });
+
+  setTimerDisplay(practiceDurationSec * 1000);
+  oppScore.textContent = '—';
+  roundLabel.textContent = '—';
+}
 
   async function createRoom() {
     connectWS();
@@ -350,6 +364,42 @@
 
     sendWS({ type: 'score', code: roomCode, playerId, playerName, score: sc });
   }
+
+  function tick() {
+  // PRACTICE timed mode (local)
+  if (mode === 'practice') {
+    if (!practiceEndAt) {
+      setTimerDisplay(null);
+      return;
+    }
+
+    const msLeft = practiceEndAt - Date.now();
+    if (msLeft > 0) {
+      setTimerDisplay(msLeft);
+      return;
+    }
+
+    // ended (show once)
+    setTimerDisplay(0);
+    if (!practiceFinished) {
+      practiceFinished = true;
+      window.ColorSwapGame.setLocked(true);
+
+      finalYou.textContent = String(window.ColorSwapGame.getScore());
+      finalOpp.textContent = '—';
+      winnerLine.textContent = 'Practice Complete';
+      resultMsg.textContent = 'Nice run. Tap “Close” to keep practicing or open Home to start a duel.';
+      showOverlay('result');
+    }
+    return;
+  }
+
+  if (!room || !room.round) {
+    setTimerDisplay(null);
+    return;
+  }
+}
+
 
   function tick() {
     if (!room || !room.round) {
@@ -502,9 +552,9 @@ settingsOverlay.addEventListener('click', (e) => {
     });
 
     practiceBtn.addEventListener('click', () => {
-      showOverlay(null);
-      enterPractice();
-    });
+  showOverlay(null);
+  enterPractice(durationSelect.value);
+});
 
     joinCodeInput.addEventListener('input', () => {
       joinCodeInput.value = normalizeCode(joinCodeInput.value);

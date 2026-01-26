@@ -438,7 +438,12 @@ body{
   box-shadow: var(--shadow);
   padding: 16px;
   text-align:left;
+  max-height: min(78vh, 560px);
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+
 }
+
 .modal.center{ text-align:center; }
 
 .modalTitleRow{

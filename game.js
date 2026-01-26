@@ -341,10 +341,47 @@
   }
 
   function updateHUD(){
-    if (scoreEl) scoreEl.textContent = String(score);
-    if (comboEl) comboEl.textContent = `x${comboMult.toFixed(2).replace(/\.00$/,'')}`;
-    if (swapsEl) swapsEl.textContent = String(swaps);
+  if (scoreEl) scoreEl.textContent = String(score);
+  if (comboEl) comboEl.textContent = `x${comboMult.toFixed(2).replace(/\.00$/,'')}`;
+  if (swapsEl) swapsEl.textContent = String(swaps);
+
+  // Goals (optional UI)
+  if (goalPointsEl){
+    goalPointsEl.textContent = pointsGoal > 0 ? `${Math.min(score, pointsGoal)}/${pointsGoal}` : '—';
   }
+  if (goalCargoEl){
+    goalCargoEl.textContent = cargoGoal > 0 ? `${Math.min(cargoDelivered, cargoGoal)}/${cargoGoal}` : '—';
+  }
+
+  checkGoalsAndCelebrate();
+}
+
+function setGoals({ pointsGoal: pg = 0, cargoGoal: cg = 0 } = {}){
+  pointsGoal = Math.max(0, pg|0);
+  cargoGoal  = Math.max(0, cg|0);
+  cargoDelivered = 0;
+  goalsMet = false;
+  updateHUD();
+}
+
+function checkGoalsAndCelebrate(){
+  if (goalsMet) return;
+  if (pointsGoal <= 0 && cargoGoal <= 0) return;
+
+  const pointsOk = pointsGoal <= 0 ? true : score >= pointsGoal;
+  const cargoOk  = cargoGoal  <= 0 ? true : cargoDelivered >= cargoGoal;
+
+  if (pointsOk && cargoOk){
+    goalsMet = true;
+    // small bonus + juice, but don't end the round (timer decides)
+    const bonus = 750;
+    score += bonus;
+    if (scoreEl) scoreEl.textContent = String(score);
+    toast(`Goals complete! +${bonus}`);
+    beep(880, 0.08, 'triangle', 0.07);
+  }
+}
+
   function setScore(newScore){
     score = newScore;
     updateHUD();
@@ -1278,6 +1315,7 @@
     onScoreChange,
     onSwapsChange,
     onComboChange,
+    setGoals,
     clampTileSize,
   };
 
@@ -1899,9 +1937,9 @@ function pickSpecialFromGroups(groups, swapA, swapB){
       const cell = board[r][c];
 
       // blockers stay put; also reset write pointer above them
-      if (cell && (cell.special === SPECIAL.CARGO || isCargo2(cell))){
-        write = r - 1;
-        continue;
+      if (cell && isCargo2(cell)){
+  write = r - 1;
+  continue;
       }
 
       if (cell !== null){
@@ -1909,10 +1947,10 @@ function pickSpecialFromGroups(groups, swapA, swapB){
           // find next write spot that isn't a blocker
           while (write >= 0){
             const wcell = board[write][c];
-            if (wcell && (wcell.special === SPECIAL.CARGO || isCargo2(wcell))){
-              write--;
-              continue;
-            }
+if (wcell && isCargo2(wcell)){
+  write--;
+  continue;
+}
             break;
           }
 
@@ -2044,23 +2082,26 @@ function pickSpecialFromGroups(groups, swapA, swapB){
   }
 
   function checkCargoBottom(){
-    for (let c=0; c<COLS; c++){
-      const cell = board[ROWS-1][c];
-      if (cell && cell.special === SPECIAL.CARGO){
-        const bonus = Math.round(CARGO_BONUS * comboMult);
-        setScore(score + bonus);
-        toast(`Cargo delivered! +${bonus}`);
-        beep(780, 0.06, 'triangle', 0.05);
+  for (let c=0; c<COLS; c++){
+    const cell = board[ROWS-1][c];
+    if (cell && cell.special === SPECIAL.CARGO){
+      cargoDelivered++;
+      updateHUD();
 
-        animMap.delete(cell.id);
-        board[ROWS-1][c] = null;
-        return true;
-      }
+      const bonus = Math.round(CARGO_BONUS * comboMult);
+      setScore(score + bonus);
+      toast(`Cargo delivered! +${bonus}`);
+      beep(780, 0.06, 'triangle', 0.05);
+
+      animMap.delete(cell.id);
+      board[ROWS-1][c] = null;
+      return true;
     }
-    return false;
   }
+  return false;
+}
 
-  
+
   async function resolveBoard(swapA=null, swapB=null){
     cascadeCount = 0;
     setCombo(1);
@@ -2144,6 +2185,10 @@ function pickSpecialFromGroups(groups, swapA, swapB){
     setScore(0);
     setSwaps(0);
     setCombo(1);
+
+    cargoDelivered = 0;
+    goalsMet = false;
+    updateHUD();
 
     animMap.clear();
     generateBoardNoMatches();
