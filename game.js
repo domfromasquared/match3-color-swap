@@ -176,6 +176,8 @@
     SPRITES.stripedH = await loadImage(SPRITE_URLS.stripedH);
     SPRITES.stripedV = await loadImage(SPRITE_URLS.stripedV);
     SPRITES.wrapped  = await loadImage(SPRITE_URLS.wrapped);
+    SPRITES.ice1 = await loadImage(SPRITE_URLS.ice1);
+    SPRITES.ice2 = await loadImage(SPRITE_URLS.ice2);
 
     // ready if at least gems loaded
     SPRITES.ready = SPRITES.gems.some(Boolean);
