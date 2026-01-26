@@ -500,6 +500,7 @@ input::placeholder{ color: rgba(255,255,255,.40); }
   margin: 14px 0;
 }
 
+
 .muted{ color: var(--muted); margin: 10px 0 0 0; line-height:1.35; }
 .muted2{ color: var(--muted2); }
 .tiny{ font-size: 12px; line-height:1.35; }

@@ -2060,6 +2060,7 @@ function pickSpecialFromGroups(groups, swapA, swapB){
     return false;
   }
 
+  
   async function resolveBoard(swapA=null, swapB=null){
     cascadeCount = 0;
     setCombo(1);
