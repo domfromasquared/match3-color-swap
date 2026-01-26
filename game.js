@@ -556,7 +556,7 @@ function checkGoalsAndCelebrate(){
   return (iceMap?.[r]?.[c] ?? 0) === 0;
 }
 
-  function drawIceOverlay(x, y, size, level, alpha = 0.5) {
+  function drawIceOverlay(x, y, size, level, alpha = 0.1) {
   if (!level) return;
 
   const img = (level >= 2) ? SPRITES.ice2 : SPRITES.ice1;
