@@ -142,6 +142,7 @@ body{
 }
 .iconBtn:disabled{
   opacity:.45;
+  filter: grayscale(0.6);
   cursor:not-allowed;
 }
 .iconBtn:active{ transform: translateY(1px) scale(.99); filter: brightness(1.08); }

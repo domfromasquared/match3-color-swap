@@ -153,6 +153,18 @@
     timeLeft.textContent = `${mm}:${String(ss).padStart(2, '0')}`;
   }
 
+  function syncHintAvailability() {
+  hintBtn.disabled = (mode === 'room');
+}
+
+// call after any mode change:
+mode = 'practice'; syncHintAvailability();
+mode = 'room'; syncHintAvailability();
+mode = 'home'; syncHintAvailability();
+
+// and once in init(), after buttons are wired:
+syncHintAvailability();
+
   function setSound(on) {
     soundOn = !!on;
     localStorage.setItem('cs_soundOn', String(soundOn));
@@ -329,6 +341,7 @@
 
   function enterPractice(durationSec) {
   mode = 'practice';
+  syncHintAvailability();
   roomCode = null;
   room = null;
   activeRoundIndex = null;
@@ -353,6 +366,7 @@
   async function createRoom() {
     connectWS();
     mode = 'room';
+    syncHintAvailability();
 
     const durationSec = parseInt(durationSelect.value, 10) || 90;
     const name = (nameInput.value || '').trim().slice(0, 16) || 'Player';
@@ -369,6 +383,7 @@
   async function joinRoom() {
     connectWS();
     mode = 'room';
+    syncHintAvailability();
 
     const code = normalizeCode(joinCodeInput.value);
     if (!code) throw new Error('Enter a room code.');
