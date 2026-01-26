@@ -41,6 +41,7 @@
   const CASCADE_PAUSE_MS = 55;
 
   // Canvas feel
+  const FLOAT = {amp: 2.2, speed: 0.9};
   const DROP_EASE = 14;      // higher = snappier
   const SWAP_EASE = 18;
   const CLEAR_EASE = 16;
@@ -599,6 +600,7 @@ function checkGoalsAndCelebrate(){
   const animMap = new Map();
   let raf = 0;
   let lastT = 0;
+  let nowT = 0;
 
   function ensureAnimForCell(cell, r, c){
     if (!cell) return;
@@ -1203,6 +1205,12 @@ function checkGoalsAndCelebrate(){
           ctx.translate(sx, sy);
         }
 
+        // idle float (deterministic per tile id)
+        const phase = (cell.id * 0.37) % (Math.PI * 2);
+        const floatY = Math.sin(nowT * FLOAT.speed * Math.PI * 2 + phase) * FLOAT.amp;
+        const floatX = Math.cos(nowT * FLOAT.speed * 0.7 * Math.PI * 2 + phase) * (FLOAT.amp * 0.35);
+        ctx.translate(floatX, floatY);
+
         // scale around tile center
         const cx = px + tilePx*0.5;
         const cy = py + tilePx*0.5;
@@ -1225,16 +1233,18 @@ function checkGoalsAndCelebrate(){
   }
 
     function tick(t){
-    if (!lastT) lastT = t;
-    const dt = clamp((t - lastT) / 1000, 0, 0.05);
-    lastT = t;
+  if (!lastT) lastT = t;
+  const dt = clamp((t - lastT) / 1000, 0, 0.05);
+  lastT = t;
 
-    stepAnim(dt);
-    juiceUpdate(dt);
-    renderFrame();
+  nowT = t * 0.001; // seconds
 
-    raf = requestAnimationFrame(tick);
-  }
+  stepAnim(dt);
+  juiceUpdate(dt);
+  renderFrame();
+
+  raf = requestAnimationFrame(tick);
+}
 
   function startRAF(){
     stopRAF();
