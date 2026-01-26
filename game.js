@@ -264,7 +264,11 @@
       // need space below bottom row: cells (r+2,c) and (r+2,c+1)
       if (!inBounds(r+2, c) || !inBounds(r+2, c+1)) continue;
 
-      if (board[r+2][c] === null && board[r+2][c+1] === null){
+      if (
+  board[r+2][c] === null && board[r+2][c+1] === null &&
+  (iceMap?.[r+2]?.[c] ?? 0) === 0 &&
+  (iceMap?.[r+2]?.[c+1] ?? 0) === 0
+){
         const a00 = board[r][c];
         const a01 = board[r][c+1];
         const a10 = board[r+1][c];
@@ -335,7 +339,7 @@
         // Only move regular cargo (not cargo2 parts)
         if (cell && cell.special === SPECIAL.CARGO){
           // Check if space below is empty
-          if (board[r + 1][c] === null){
+          if (board[r + 1][c] === null && (iceMap?.[r+1]?.[c] ?? 0) === 0){
             // Move cargo down
             board[r + 1][c] = cell;
             board[r][c] = null;
@@ -556,7 +560,7 @@ function checkGoalsAndCelebrate(){
   return (iceMap?.[r]?.[c] ?? 0) === 0;
 }
 
-  function drawIceOverlay(x, y, size, level, alpha = 0.1) {
+  function drawIceOverlay(x, y, size, level, alpha = 1) {
   if (!level) return;
 
   const img = (level >= 2) ? SPRITES.ice2 : SPRITES.ice1;
@@ -568,9 +572,10 @@ function checkGoalsAndCelebrate(){
   const dx = x - extra;
   const dy = y - extra;
   const ds = size * scale;
+  const ICE_ALPHA = 0.5; // <-- adjust this (0.6 to 1.0)
 
   ctx.save();
-  ctx.globalAlpha = alpha;
+  ctx.globalAlpha = alpha * ICE_ALPHA;
   ctx.drawImage(img, dx, dy, ds, ds);
   ctx.restore();
 }
@@ -1572,10 +1577,16 @@ function setSoundEnabled(on){
         for (const b of neighbors){
           if (!inBounds(b.r,b.c)) continue;
 
+          // ✅ ice is NOT swappable → never suggest these
+        if ((iceMap?.[a.r]?.[a.c] ?? 0) > 0) continue;
+        if ((iceMap?.[b.r]?.[b.c] ?? 0) > 0) continue;
+
           const A = board[a.r][a.c];
           const B = board[b.r][b.c];
-          if (A.special === SPECIAL.CARGO) continue;
-          if (B.special === SPECIAL.CARGO) continue;
+          if (!A || !B) continue;
+
+          if (A.special === SPECIAL.CARGO || isCargo2(A)) continue;
+          if (B.special === SPECIAL.CARGO || isCargo2(B)) continue;
 
           if (isBomb(A) || isBomb(B)) return [a,b];
 
