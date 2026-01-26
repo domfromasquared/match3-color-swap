@@ -41,7 +41,7 @@
   const CASCADE_PAUSE_MS = 55;
 
   // Canvas feel
-  const FLOAT = {amp: 0.4, speed: 0.2};
+  const FLOAT = {amp: 0.6, speed: 0.4};
   const DROP_EASE = 14;      // higher = snappier
   const SWAP_EASE = 18;
   const CLEAR_EASE = 16;
@@ -522,8 +522,8 @@ function checkGoalsAndCelebrate(){
   // ICE TILES (blocker layer)
   // =========================
   const ICE = {
-    chance1: 0.10, // 1-layer ice
-    chance2: 0.06, // 2-layer ice
+    chance1: 0.07, // 1-layer ice
+    chance2: 0.04, // 2-layer ice
     // If you want fewer ice tiles, lower these.
   };
 
@@ -556,7 +556,7 @@ function checkGoalsAndCelebrate(){
   return (iceMap?.[r]?.[c] ?? 0) === 0;
 }
 
-  function drawIceOverlay(x, y, size, level, alpha = 1) {
+  function drawIceOverlay(x, y, size, level, alpha = 0.5) {
   if (!level) return;
 
   const img = (level >= 2) ? SPRITES.ice2 : SPRITES.ice1;
