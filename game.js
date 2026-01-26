@@ -473,6 +473,10 @@
     return true;
   }
 
+  function canCreateSpecialAt(r, c){
+  return (iceMap?.[r]?.[c] ?? 0) === 0;
+}
+
   function drawIceOverlay(x, y, size, level, alpha=1){
     if (!level) return;
 
@@ -1466,63 +1470,82 @@
   }
 
   // Special creation placement: ALWAYS prefer the destination tile (swapB = dragged-to)
-  function pickSpecialFromGroups(groups, swapA, swapB){
-    const keyA = `${swapA.r},${swapA.c}`;
-    const keyB = `${swapB.r},${swapB.c}`;
+// Ice rule: cannot create a special on an iced cell; try another cell in the same match, else skip.
+function pickSpecialFromGroups(groups, swapA, swapB){
+  const keyA = `${swapA.r},${swapA.c}`;
+  const keyB = `${swapB.r},${swapB.c}`;
 
-    const seen = new Map(); // key -> {h,v}
-    for (const g of groups){
-      for (const p of g.cells){
-        const k = `${p.r},${p.c}`;
-        const cur = seen.get(k) || {h:false,v:false};
-        if (g.dir==='h') cur.h = true;
-        if (g.dir==='v') cur.v = true;
-        seen.set(k, cur);
-      }
+  const seen = new Map(); // key -> {h,v}
+  for (const g of groups){
+    for (const p of g.cells){
+      const k = `${p.r},${p.c}`;
+      const cur = seen.get(k) || {h:false,v:false};
+      if (g.dir==='h') cur.h = true;
+      if (g.dir==='v') cur.v = true;
+      seen.set(k, cur);
     }
+  }
 
-    // T/L overlap -> wrapped
-    const overlaps = [];
-    for (const [k,v] of seen.entries()){
-      if (v.h && v.v) overlaps.push(k);
-    }
-    if (overlaps.length){
-      const vb = seen.get(keyB);
-      const va = seen.get(keyA);
-      const placeKey =
-        (vb?.h && vb?.v) ? keyB :
-        (va?.h && va?.v) ? keyA :
-        overlaps[0];
-      const [r,c] = placeKey.split(',').map(Number);
-      return {r,c,special:SPECIAL.WRAPPED};
-    }
+  const isIced = (r,c) => ((iceMap?.[r]?.[c] ?? 0) > 0);
 
-    // 5+ -> bomb
-    const five = groups.find(g=>g.len>=5);
-    if (five){
-      const mid = five.cells[Math.floor(five.cells.length/2)];
-      const placeKey =
-        (seen.has(keyB) ? keyB :
-          (seen.has(keyA) ? keyA :
-            `${mid.r},${mid.c}`));
-      const [r,c] = placeKey.split(',').map(Number);
-      return {r,c,special:SPECIAL.BOMB};
+  // Helper: choose placement key with strict preference:
+  // 1) swapB if eligible
+  // 2) swapA if eligible
+  // 3) first eligible from candidates
+  // Ice blocks special creation.
+  function choosePlacementKey(candidateKeys){
+    // 1) prefer swapB
+    if (candidateKeys.includes(keyB)){
+      const [rb,cb] = keyB.split(',').map(Number);
+      if (!isIced(rb,cb)) return keyB;
     }
-
-    // 4 -> striped (directional)
-    const four = groups.find(g=>g.len===4);
-    if (four){
-      const fallback = four.cells[1];
-      const placeKey =
-        (seen.has(keyB) ? keyB :
-          (seen.has(keyA) ? keyA :
-            `${fallback.r},${fallback.c}`));
-      const [r,c] = placeKey.split(',').map(Number);
-      return {r,c,special: (four.dir==='h' ? SPECIAL.STRIPED_H : SPECIAL.STRIPED_V)};
+    // 2) then swapA
+    if (candidateKeys.includes(keyA)){
+      const [ra,ca] = keyA.split(',').map(Number);
+      if (!isIced(ra,ca)) return keyA;
     }
-
+    // 3) then any non-iced candidate
+    for (const k of candidateKeys){
+      const [r,c] = k.split(',').map(Number);
+      if (!isIced(r,c)) return k;
+    }
     return null;
   }
+
+  // T/L overlap -> wrapped
+  const overlaps = [];
+  for (const [k,v] of seen.entries()){
+    if (v.h && v.v) overlaps.push(k);
+  }
+  if (overlaps.length){
+    const placeKey = choosePlacementKey(overlaps);
+    if (!placeKey) return null; // all overlap cells iced -> no special
+    const [r,c] = placeKey.split(',').map(Number);
+    return {r,c,special:SPECIAL.WRAPPED};
+  }
+
+  // 5+ -> bomb
+  const five = groups.find(g=>g.len>=5);
+  if (five){
+    const candidateKeys = five.cells.map(p => `${p.r},${p.c}`);
+    const placeKey = choosePlacementKey(candidateKeys);
+    if (!placeKey) return null; // entire 5-group iced -> no special
+    const [r,c] = placeKey.split(',').map(Number);
+    return {r,c,special:SPECIAL.BOMB};
+  }
+
+  // 4 -> striped (directional)
+  const four = groups.find(g=>g.len===4);
+  if (four){
+    const candidateKeys = four.cells.map(p => `${p.r},${p.c}`);
+    const placeKey = choosePlacementKey(candidateKeys);
+    if (!placeKey) return null; // entire 4-group iced -> no special
+    const [r,c] = placeKey.split(',').map(Number);
+    return {r,c,special: (four.dir==='h' ? SPECIAL.STRIPED_H : SPECIAL.STRIPED_V)};
+  }
+
+  return null;
+}
 
   // =========================
   // Candy Crush special swaps
