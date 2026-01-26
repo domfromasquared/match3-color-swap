@@ -1380,7 +1380,16 @@ function renderFrame() {
     }
   }
 
-  function setSoundEnabled(on){
+  // Cargo spawn tuning (defaults)
+let CARGO_SPAWN_CHANCE = 0.20;
+let CARGO2_SPAWN_CHANCE = 0.10;
+
+function setCargoSpawnChances({ cargo = 0.20, cargo2 = 0.10 } = {}) {
+  CARGO_SPAWN_CHANCE = Math.max(0, Math.min(1, cargo));
+  CARGO2_SPAWN_CHANCE = Math.max(0, Math.min(1, cargo2));
+}
+
+function setSoundEnabled(on){
     soundOn = !!on;
     if (soundOn) ensureAudio();
   }
@@ -1405,6 +1414,7 @@ function renderFrame() {
     onScoreChange,
     onSwapsChange,
     onComboChange,
+    setCargoSpawnChances,
     setGoals,
     clampTileSize,
 };
@@ -2258,8 +2268,8 @@ refillTiles();     // 2x2 cargo gravity
         await animateDropCanvas();
         
         // Chance to spawn new cargo after delivery
-        if (Math.random() < 0.20) spawnCargoAtTop();
-        if (Math.random() < 0.10) spawnCargo2AtTop();
+        if (Math.random() < CARGO_SPAWN_CHANCE) spawnCargoAtTop();
+        if (Math.random() < CARGO2_SPAWN_CHANCE) spawnCargo2AtTop();
       }
 
       await sleep(CASCADE_PAUSE_MS);
