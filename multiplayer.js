@@ -157,10 +157,6 @@
   hintBtn.disabled = (mode === 'room');
 }
 
-// call after any mode change:
-mode = 'practice'; syncHintAvailability();
-mode = 'room'; syncHintAvailability();
-mode = 'home'; syncHintAvailability();
 
 // and once in init(), after buttons are wired:
 syncHintAvailability();
