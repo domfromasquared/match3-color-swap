@@ -552,46 +552,24 @@ function checkGoalsAndCelebrate(){
   return (iceMap?.[r]?.[c] ?? 0) === 0;
 }
 
-  function drawIceOverlay(x, y, size, level, alpha=1){
-    if (!level) return;
+  function drawIceOverlay(x, y, size, level, alpha = 1) {
+  if (!level) return;
 
-    // Frosty “in-world” overlay, top-left lit
-    ctx.save();
-    ctx.globalAlpha = alpha;
+  const img = (level >= 2) ? SPRITES.ice2 : SPRITES.ice1;
+  if (!img) return;
 
-    // soft glaze
-    const g = ctx.createLinearGradient(x + size*0.15, y + size*0.15, x + size*0.9, y + size*0.9);
-    g.addColorStop(0, 'rgba(220,255,255,0.22)');
-    g.addColorStop(1, 'rgba(120,200,255,0.08)');
-    ctx.fillStyle = g;
-    roundRect(ctx, x+2, y+2, size-4, size-4, size*0.22);
-    ctx.fill();
+  // ✅ draw slightly larger than tile to fully cover it
+  const scale = 1.16;                 // tweak 1.10–1.22 to taste
+  const extra = (size * (scale - 1)) * 0.5;
+  const dx = x - extra;
+  const dy = y - extra;
+  const ds = size * scale;
 
-    // edge sheen
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-    ctx.lineWidth = 2;
-    roundRect(ctx, x+3, y+3, size-6, size-6, size*0.22);
-    ctx.stroke();
-
-    // “crack” lines scale with level
-    ctx.globalAlpha = alpha * (level === 2 ? 0.75 : 0.45);
-    ctx.lineWidth = level === 2 ? 2.4 : 1.8;
-    ctx.strokeStyle = 'rgba(245,255,255,0.55)';
-
-    ctx.beginPath();
-    ctx.moveTo(x + size*0.22, y + size*0.32);
-    ctx.lineTo(x + size*0.62, y + size*0.18);
-    ctx.lineTo(x + size*0.82, y + size*0.44);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(x + size*0.18, y + size*0.70);
-    ctx.lineTo(x + size*0.42, y + size*0.52);
-    ctx.lineTo(x + size*0.78, y + size*0.76);
-    ctx.stroke();
-
-    ctx.restore();
-  }
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(img, dx, dy, ds, ds);
+  ctx.restore();
+}
 
   // =========================
   // Animation state per tile id
@@ -2036,13 +2014,19 @@ function pickSpecialFromGroups(groups, swapA, swapB){
     for (let r=ROWS-1; r>=0; r--){
       const cell = board[r][c];
 
-      // blockers stay put; also reset write pointer above them
+      // ✅ ICE rejects gravity: iced cells behave like solid blockers
+      if ((iceMap?.[r]?.[c] ?? 0) > 0) {
+        write = r - 1;
+        continue;
+      }
+
+      // existing: 2x2 cargo blocks
       if (cell && isCargo2(cell)){
         write = r - 1;
         continue;
       }
-      
-      // Regular cargo should NOT fall with normal tiles - it has its own gravity
+
+      // existing: 1x1 cargo blocks normal drop (keeps your current model)
       if (cell && cell.special === SPECIAL.CARGO){
         write = r - 1;
         continue;
@@ -2050,13 +2034,14 @@ function pickSpecialFromGroups(groups, swapA, swapB){
 
       if (cell !== null){
         if (write !== r){
-          // find next write spot that isn't a blocker
           while (write >= 0){
             const wcell = board[write][c];
-if (wcell && isCargo2(wcell)){
-  write--;
-  continue;
-}
+
+            // ✅ also skip iced destinations
+            if ((iceMap?.[write]?.[c] ?? 0) > 0) { write--; continue; }
+
+            if (wcell && isCargo2(wcell)) { write--; continue; }
+            if (wcell && wcell.special === SPECIAL.CARGO) { write--; continue; }
             break;
           }
 
@@ -2073,6 +2058,7 @@ if (wcell && isCargo2(wcell)){
 
   return movedIds;
 }
+
 
   function refillTiles(){
     for (let r=0; r<ROWS; r++){
@@ -2166,24 +2152,35 @@ if (wcell && isCargo2(wcell)){
 
     // apply to board (cargo does not clear)
     for (const key of clearSet){
-      const [r,c] = key.split(',').map(Number);
-      const cell = board[r]?.[c];
-      if (!cell) continue;
-      if (cell.special === SPECIAL.CARGO || isCargo2(cell)) continue;
-            // Ice takes damage when something on that cell is cleared
-      if (damageIceAt(r, c)){
-        // Visual feedback for ice crack
-        const cx = padPx + c*(tilePx+gapPx) + tilePx*0.5;
-        const cy = padPx + r*(tilePx+gapPx) + tilePx*0.5;
-        spawnSparkBurst(cx, cy, 8, 0.7);
-        spawnPopRing(cx, cy, tilePx*0.1, tilePx*0.4, 0.15);
-        beep(620, 0.04, 'sine', 0.03); // Ice crack sound
-      }
+  const [r,c] = key.split(',').map(Number);
+  const cell = board[r]?.[c];
+  if (!cell) continue;
+  if (cell.special === SPECIAL.CARGO || isCargo2(cell)) continue;
 
-      // remove anim state too
-      animMap.delete(cell.id);
-      board[r][c] = null;
+  // ✅ ICE FIRST: take damage; if still iced, DO NOT clear the tile
+  const wasIced = (iceMap?.[r]?.[c] ?? 0) > 0;
+  if (wasIced) {
+    const didDamage = damageIceAt(r, c);
+    if (didDamage) {
+      // Visual feedback for ice crack
+      const cx = padPx + c*(tilePx+gapPx) + tilePx*0.5;
+      const cy = padPx + r*(tilePx+gapPx) + tilePx*0.5;
+      spawnSparkBurst(cx, cy, 8, 0.7);
+      spawnPopRing(cx, cy, tilePx*0.1, tilePx*0.4, 0.15);
+      beep(620, 0.04, 'sine', 0.03);
     }
+
+    // if ice remains after damage, the tile stays encased
+    if ((iceMap?.[r]?.[c] ?? 0) > 0) {
+      continue;
+    }
+    // else: ice just broke this hit → allow normal clear below
+  }
+
+  // ✅ normal clear (only happens if no ice, or ice just broke)
+  animMap.delete(cell.id);
+  board[r][c] = null;
+}
 
     toast(`+${points}`);
     return cleared;
