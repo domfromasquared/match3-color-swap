@@ -1407,8 +1407,7 @@ function renderFrame() {
     onComboChange,
     setGoals,
     clampTileSize,
-    setCargoSpawnChances
-  };
+};
 
   
   function isStriped(cell){ return cell.special === SPECIAL.STRIPED_H || cell.special === SPECIAL.STRIPED_V; }
