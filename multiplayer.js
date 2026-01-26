@@ -154,7 +154,7 @@
   }
 
   function syncHintAvailability() {
-  if (!hintBtn) return;               // guard: DOM not ready yet
+  if (!hintBtn) return;
   hintBtn.disabled = (mode === 'room');
 }
 
@@ -400,6 +400,7 @@
 
   async function leaveRoom() {
     mode = 'home';
+    syncHintAvailability();
     roomCode = null;
     room = null;
     activeRoundIndex = null;
@@ -605,7 +606,7 @@ if (mode === 'practice') {
 
     // buttons
 hintBtn.addEventListener('click', () => window.ColorSwapGame.showHint());
-syncHintAvailability(); // ✅ add this line
+syncHintAvailability(); // ✅ ensure correct state on first load
 soundBtn.addEventListener('click', () => setSound(!soundOn));
 
     settingsBtn.addEventListener('click', () => {
