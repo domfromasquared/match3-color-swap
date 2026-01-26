@@ -291,29 +291,35 @@ syncHintAvailability();
   }
 
   function applyObjectiveToPractice(obj) {
-    // Practice rules:
-    // - timed-score: timer ends, highest score is the “result”
-    // - timed-cargo: timer ends, show cargo delivered (and score too)
-    // - score-race: no timer; first to target score ends locally
+  // Practice rules:
+  // - timed-score: timer ends, highest score result
+  // - timed-cargo: NO timer; first to target cargo
+  // - score-race: NO timer; first to target score
 
-    if (obj.type === 'score-race') {
-      practiceEndAt = null; // no timer
-      setTimerDisplay(null);
-      window.ColorSwapGame.setGoals({ pointsGoal: obj.targetScore, cargoGoal: 0 });
-      return;
-    }
+  // reset to defaults unless a mode overrides
+  window.ColorSwapGame.setCargoSpawnChances?.({ cargo: 0.20, cargo2: 0.10 });
 
-    practiceEndAt = Date.now() + obj.durationSec * 1000;
-    setTimerDisplay(obj.durationSec * 1000);
-
-    if (obj.type === 'timed-cargo') {
-      window.ColorSwapGame.setGoals({ pointsGoal: 0, cargoGoal: obj.targetCargo });
-      return;
-    }
-
-    // timed-score default: no explicit goals (score is the outcome)
-    window.ColorSwapGame.setGoals({ pointsGoal: 0, cargoGoal: 0 });
+  if (obj.type === 'score-race') {
+    practiceEndAt = null;
+    setTimerDisplay(null);
+    window.ColorSwapGame.setGoals({ pointsGoal: obj.targetScore, cargoGoal: 0 });
+    return;
   }
+
+  if (obj.type === 'timed-cargo') {
+    practiceEndAt = null;
+    setTimerDisplay(null);
+
+    window.ColorSwapGame.setCargoSpawnChances?.({ cargo: 0.85, cargo2: 0.35 });
+    window.ColorSwapGame.setGoals({ pointsGoal: 0, cargoGoal: obj.targetCargo });
+    return;
+  }
+
+    // timed-score default
+  practiceEndAt = Date.now() + obj.durationSec * 1000;
+  setTimerDisplay(obj.durationSec * 1000);
+  window.ColorSwapGame.setGoals({ pointsGoal: 0, cargoGoal: 0 });
+}
 
   function endPractice(reasonText) {
     practiceFinished = true;
@@ -326,8 +332,8 @@ syncHintAvailability();
     finalOpp.textContent = '—';
 
     if (currentObjective.type === 'timed-cargo') {
-      winnerLine.textContent = `Practice Complete — Cargo: ${cg}`;
-      resultMsg.textContent = `Most cargo mode. Delivered: ${cg}. ${reasonText || ''}`.trim();
+      winnerLine.textContent = `Cargo target reached! (${currentObjective.targetCargo})`;
+      resultMsg.textContent = `Delivered: ${cg}. ${reasonText || ''}`.trim();
     } else if (currentObjective.type === 'score-race') {
       winnerLine.textContent = `Target reached! (${currentObjective.targetScore})`;
       resultMsg.textContent = `Score race complete. ${reasonText || ''}`.trim();
@@ -458,33 +464,47 @@ syncHintAvailability();
   }
 
   function tick() {
-    // PRACTICE timed mode (local)
-    if (mode === 'practice') {
-      if (practiceFinished) return;
+    // PRACTICE MODE
+if (mode === 'practice') {
+  if (practiceFinished) return;
 
-      // SCORE RACE: end when target reached, no timer
-      if (currentObjective.type === 'score-race') {
-        const sc = window.ColorSwapGame.getScore();
-        if (sc >= currentObjective.targetScore) endPractice('Goal reached.');
-        return;
-      }
+  // SCORE RACE
+  if (currentObjective.type === 'score-race') {
+    const sc = window.ColorSwapGame.getScore();
+    if (sc >= currentObjective.targetScore) {
+      endPractice('Score goal reached.');
+    }
+    return;
+  }
 
-      // TIMED: show timer + end when time up
-      if (!practiceEndAt) {
-        setTimerDisplay(null);
-        return;
-      }
+  // CARGO RACE
+  if (currentObjective.type === 'timed-cargo') {
+    const cg = window.ColorSwapGame.getCargoDelivered
+      ? window.ColorSwapGame.getCargoDelivered()
+      : 0;
 
-      const msLeft = practiceEndAt - Date.now();
-      if (msLeft > 0) {
-        setTimerDisplay(msLeft);
-        return;
-      }
+    if (cg >= currentObjective.targetCargo) {
+      endPractice('Cargo goal reached.');
+    }
+    return;
+  }
 
-      setTimerDisplay(0);
-      endPractice('Time up.');
-      return;
-     }
+  // TIMED SCORE (only mode with a timer now)
+  if (!practiceEndAt) {
+    setTimerDisplay(null);
+    return;
+  }
+
+  const msLeft = practiceEndAt - Date.now();
+  if (msLeft > 0) {
+    setTimerDisplay(msLeft);
+    return;
+  }
+
+  setTimerDisplay(0);
+  endPractice('Time up.');
+  return;
+}
 
     // MULTIPLAYER mode
     if (!room || !room.round) {

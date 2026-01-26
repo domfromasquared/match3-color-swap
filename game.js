@@ -1234,7 +1234,7 @@ for (let r=0; r<ROWS; r++){
   const g = (typeof GAP !== 'undefined') ? GAP : 0;
 
   // span across 2 tiles + the internal gap between them
-  const size2 = tilePx * 2 + g;
+  const size2 = tilePx * 2 + gapPx;
 
   // slight pad so it doesn’t clip the board border/glow
   const pad = Math.max(1, Math.floor(tilePx * 0.03));
@@ -1247,7 +1247,7 @@ for (let r=0; r<ROWS; r++){
 
   // If you have a cargo image variable, use it here.
   // Example: if yours is named cargoImg, replace (window.cargoImg) accordingly.
-  const img = (typeof cargoImg !== 'undefined') ? cargoImg : null;
+const img = (SPRITES && SPRITES.cargo) ? SPRITES.cargo : null;
 
   if (img) ctx.drawImage(img, dx, dy, ds, ds);
   else drawCargo(px, py, size2, al);
@@ -1277,7 +1277,7 @@ for (let r=0; r<ROWS; r++){
   }
 
     function tick(t){
-  if (!lastT) lastT = t;
+      if (!lastT) lastT = t;
   const dt = clamp((t - lastT) / 1000, 0, 0.05);
   lastT = t;
 
@@ -1415,6 +1415,7 @@ for (let r=0; r<ROWS; r++){
     onComboChange,
     setGoals,
     clampTileSize,
+    setCargoSpawnChances
   };
 
   
