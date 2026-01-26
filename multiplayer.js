@@ -154,12 +154,9 @@
   }
 
   function syncHintAvailability() {
+  if (!hintBtn) return;               // guard: DOM not ready yet
   hintBtn.disabled = (mode === 'room');
 }
-
-
-// and once in init(), after buttons are wired:
-syncHintAvailability();
 
   function setSound(on) {
     soundOn = !!on;
@@ -607,8 +604,9 @@ if (mode === 'practice') {
     });
 
     // buttons
-    hintBtn.addEventListener('click', () => window.ColorSwapGame.showHint());
-    soundBtn.addEventListener('click', () => setSound(!soundOn));
+hintBtn.addEventListener('click', () => window.ColorSwapGame.showHint());
+syncHintAvailability(); // ✅ add this line
+soundBtn.addEventListener('click', () => setSound(!soundOn));
 
     settingsBtn.addEventListener('click', () => {
   // toggle settings like a drawer

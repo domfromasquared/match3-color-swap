@@ -1162,119 +1162,111 @@ function checkGoalsAndCelebrate(){
   // =========================
   const hintSet = new Set(); // stores "r,c" for hint highlight
 
-  function renderFrame(){
-    if (!ctx || !canvas) return;
+function renderFrame() {
+  if (!ctx || !canvas) return;
 
-    // clear
-    ctx.clearRect(0, 0, canvas.width / DPR, canvas.height / DPR);
+  // clear
+  ctx.clearRect(0, 0, canvas.width / DPR, canvas.height / DPR);
 
-    // board-wide shake
-    const shakeX = (JUICE.shakeT > 0) ? (Math.random()*2-1) * JUICE.shakeAmp : 0;
-    const shakeY = (JUICE.shakeT > 0) ? (Math.random()*2-1) * JUICE.shakeAmp : 0;
-
-    ctx.save();
-    ctx.translate(shakeX, shakeY);
-
-    // board panel
-    drawBoardPanel();
-
-    // tiles
-for (let r=0; r<ROWS; r++){
-  for (let c=0; c<COLS; c++){
-    const cell = board[r]?.[c];
-    if (!cell) continue;
-
-    // ✅ 2x2 cargo: NEVER draw the 3 part cells (they're covered by the anchor sprite)
-    if (cell.special === SPECIAL.CARGO2_PART) {
-      continue;
-    }
-
-    const a = animMap.get(cell.id);
-    const pos = cellToXY(r,c);
-    const px = a ? a.x : pos.x;
-    const py = a ? a.y : pos.y;
-    const sc = a ? a.scale : 1;
-    const al = a ? a.alpha : 1;
-    const sh = a ? a.shake : 0;
-
-    const k = `${r},${c}`;
-    const isSel = selected && selected.r === r && selected.c === c;
-    const isHint = hintSet.has(k);
-
-    ctx.save();
-
-    // per-tile shake
-    if (sh !== 0){
-      const sx = (Math.random()*2 - 1) * sh;
-      const sy = (Math.random()*2 - 1) * sh;
-      ctx.translate(sx, sy);
-    }
-
-    // idle float (visual only): skip locked/blocker tiles (cargo, cargo2 parts, iced cells)
-    const iced = (iceMap?.[r]?.[c] ?? 0) > 0;
-    const locked = (cell.special === SPECIAL.CARGO) || isCargo2(cell) || iced;
-
-    if (!locked){
-      const phase = (cell.id * 0.37) % (Math.PI * 2);
-      const floatY = Math.sin(nowT * FLOAT.speed * Math.PI * 2 + phase) * FLOAT.amp;
-      const floatX = Math.cos(nowT * FLOAT.speed * 0.7 * Math.PI * 2 + phase) * (FLOAT.amp * 0.35);
-      ctx.translate(floatX, floatY);
-    }
-
-    // scale around tile center
-    const cx = px + tilePx*0.5;
-    const cy = py + tilePx*0.5;
-    ctx.translate(cx, cy);
-    ctx.scale(sc, sc);
-    ctx.translate(-cx, -cy);
-
-    // ✅ Anchor draw: render ONE 2x2 sprite at the anchor cell
-    if (cell.special === SPECIAL.CARGO2) {
-  // Use your actual gap constant (commonly GAP). Fallback to 0 if unknown.
-  const g = (typeof GAP !== 'undefined') ? GAP : 0;
-
-  // span across 2 tiles + the internal gap between them
-  const size2 = tilePx * 2 + gapPx;
-
-  // slight pad so it doesn’t clip the board border/glow
-  const pad = Math.max(1, Math.floor(tilePx * 0.03));
-  const dx = px + pad;
-  const dy = py + pad;
-  const ds = size2 - pad * 2;
+  // board-wide shake
+  const shakeX = (JUICE.shakeT > 0) ? (Math.random() * 2 - 1) * JUICE.shakeAmp : 0;
+  const shakeY = (JUICE.shakeT > 0) ? (Math.random() * 2 - 1) * JUICE.shakeAmp : 0;
 
   ctx.save();
-  ctx.globalAlpha = al;
+  ctx.translate(shakeX, shakeY);
 
-  // If you have a cargo image variable, use it here.
-  // Example: if yours is named cargoImg, replace (window.cargoImg) accordingly.
-const img = (SPRITES && SPRITES.cargo) ? SPRITES.cargo : null;
+  // board panel
+  drawBoardPanel();
 
-  if (img) ctx.drawImage(img, dx, dy, ds, ds);
-  else drawCargo(px, py, size2, al);
+  // tiles
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const cell = board[r]?.[c];
+      if (!cell) continue;
 
-  ctx.restore();
+      // ✅ 2x2 cargo: NEVER draw the 3 part cells (covered by anchor sprite)
+      if (cell.special === SPECIAL.CARGO2_PART) continue;
 
-  // draw ice on anchor cell only (optional)
-  drawIceOverlay(px, py, tilePx, iceMap[r][c], al);
+      const a = animMap.get(cell.id);
+      const pos = cellToXY(r, c);
+      const px = a ? a.x : pos.x;
+      const py = a ? a.y : pos.y;
+      const sc = a ? a.scale : 1;
+      const al = a ? a.alpha : 1;
+      const sh = a ? a.shake : 0;
 
-  ctx.restore();
-  continue; // important: do not draw normal gem underneath
+      const k = `${r},${c}`;
+      const isSel = selected && selected.r === r && selected.c === c;
+      const isHint = hintSet.has(k);
+
+      ctx.save();
+
+      // per-tile shake
+      if (sh !== 0) {
+        const sx = (Math.random() * 2 - 1) * sh;
+        const sy = (Math.random() * 2 - 1) * sh;
+        ctx.translate(sx, sy);
+      }
+
+      // idle float (visual only): skip locked/blocker tiles (cargo, cargo2 parts, iced cells)
+      const iced = (iceMap?.[r]?.[c] ?? 0) > 0;
+      const lockedTile = (cell.special === SPECIAL.CARGO) || isCargo2(cell) || iced;
+
+      if (!lockedTile) {
+        const phase = (cell.id * 0.37) % (Math.PI * 2);
+        const floatY = Math.sin(nowT * FLOAT.speed * Math.PI * 2 + phase) * FLOAT.amp;
+        const floatX = Math.cos(nowT * FLOAT.speed * 0.7 * Math.PI * 2 + phase) * (FLOAT.amp * 0.35);
+        ctx.translate(floatX, floatY);
+      }
+
+      // scale around tile center
+      const cx = px + tilePx * 0.5;
+      const cy = py + tilePx * 0.5;
+      ctx.translate(cx, cy);
+      ctx.scale(sc, sc);
+      ctx.translate(-cx, -cy);
+
+      // ✅ Anchor draw: render ONE 2x2 sprite at the anchor cell
+      if (cell.special === SPECIAL.CARGO2) {
+        // span across 2 tiles + the internal gap between them
+        const size2 = tilePx * 2 + gapPx;
+
+        // slight pad so it doesn’t clip the board border/glow
+        const pad = Math.max(1, Math.floor(tilePx * 0.03));
+        const dx = px + pad;
+        const dy = py + pad;
+        const ds = size2 - pad * 2;
+
+        ctx.save();
+        ctx.globalAlpha = al;
+
+        // use the same cargo sprite you already have (scaled up)
+        const img = (SPRITES && SPRITES.cargo) ? SPRITES.cargo : null;
+        if (img) ctx.drawImage(img, dx, dy, ds, ds);
+        else drawCargo(px, py, size2, al);
+
+        ctx.restore();
+
+        // draw ice on anchor cell only (optional)
+        drawIceOverlay(px, py, tilePx, iceMap[r][c], al);
+
+        ctx.restore();
+        continue; // do not draw normal gem underneath
+      }
+
+      // normal tiles
+      drawGem(cell, px, py, tilePx, al, isSel, isHint);
+      drawIceOverlay(px, py, tilePx, iceMap[r][c], al);
+
+      ctx.restore();
     }
-
-    // normal tiles
-    drawGem(cell, px, py, tilePx, al, isSel, isHint);
-    drawIceOverlay(px, py, tilePx, iceMap[r][c], al);
-
-    ctx.restore();
   }
+
+  ctx.restore(); // end board shake
+
+  // juice on top of everything
+  juiceDraw(ctx);
 }
-
-
-    ctx.restore(); // end board shake
-
-    // juice on top of everything
-    juiceDraw(ctx);
-  }
 
     function tick(t){
       if (!lastT) lastT = t;
@@ -1372,7 +1364,7 @@ const img = (SPRITES && SPRITES.cargo) ? SPRITES.cargo : null;
     });
 
     startRAF();
-    locked = false; // multiplayer controls unlocks later
+    locked = true; // start locked; multiplayer/practice will unlock explicitly
   }
 
   // =========================
