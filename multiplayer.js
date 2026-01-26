@@ -68,6 +68,8 @@
   let playerName = localStorage.getItem('cs_playerName') || '';
   let soundOn = localStorage.getItem('cs_soundOn');
   soundOn = soundOn === null ? true : (soundOn === 'true');
+  let dismissedResultToLobby = false;
+
 
   let mode = 'home'; // home | practice | room
   let roomCode = null;
@@ -507,6 +509,7 @@ if (mode === 'practice') {
     }
 
     const r = room.round;
+    if (r && r.state !== 'finished') dismissedResultToLobby = false;
     const now = nowServerEstimate();
 
     const opp = getOpponent(room);
@@ -550,7 +553,14 @@ else setTimerDisplay(null);
         setTimerDisplay(0);
         submitFinalIfNeeded();
       }
-    } else if (r.state === 'finished') {
+    } else if (r.state === 'finished') {if (dismissedResultToLobby) {
+  setTimerDisplay(null);
+  window.ColorSwapGame.setLocked(true);
+  showOverlay('lobby');
+  renderPlayersList(room);
+  return;
+}
+
       window.ColorSwapGame.setLocked(true);
       setTimerDisplay(0);
 
@@ -708,7 +718,11 @@ settingsOverlay.addEventListener('click', (e) => {
       }
     });
 
-    backToLobbyBtn.addEventListener('click', () => showOverlay('lobby'));
+    backToLobbyBtn.addEventListener('click', () => {
+  dismissedResultToLobby = true;
+  showOverlay('lobby');
+  if (room) renderPlayersList(room);
+});
 
     // start tick loop
     if (tickHandle) clearInterval(tickHandle);
