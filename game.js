@@ -2137,32 +2137,58 @@ function pickSpecialFromGroups(groups, swapA, swapB){
   // Clearing / scoring / cascades (logic stays the same)
   // =========================
   async function clearMatches(clearSet){
-    if (clearSet.size === 0) return 0;
+  if (clearSet.size === 0) return 0;
 
-    expandSpecialClear(clearSet);
+  expandSpecialClear(clearSet);
 
-    // animate pop/fade
-    await animateClearCanvas(clearSet);
+  // Split into:
+  // - crackOnly: iced cells that will NOT clear the tile this hit
+  // - realClear: cells that will actually be removed from the board
+  const crackOnly = new Set();
+  const realClear = new Set();
 
-    const cleared = clearSet.size;
+  for (const key of clearSet){
+    const [r,c] = key.split(',').map(Number);
+    const cell = board[r]?.[c];
+    if (!cell) continue;
+    if (cell.special === SPECIAL.CARGO || isCargo2(cell)) continue;
+
+    const iceLvl = (iceMap?.[r]?.[c] ?? 0);
+
+    // If iced:
+    // - lvl >= 2 => this hit only cracks ice, tile stays
+    // - lvl === 1 => this hit breaks last layer, tile may clear
+    if (iceLvl > 0){
+      if (iceLvl === 1) realClear.add(key);
+      else crackOnly.add(key);
+    } else {
+      realClear.add(key);
+    }
+  }
+
+  // Animate ONLY tiles that actually clear
+  if (realClear.size > 0){
+    await animateClearCanvas(realClear);
+  } else {
+    // Still allow crack feedback even if nothing clears
+    // (no animation)
+  }
+
+  // Score ONLY from real clears
+  const cleared = realClear.size;
+  if (cleared > 0){
     const base = cleared * BASE_POINTS_PER_TILE;
     const points = Math.round(base * comboMult);
     setScore(score + points);
     sScore();
+    toast(`+${points}`);
+  }
 
-    // apply to board (cargo does not clear)
-    for (const key of clearSet){
-  const [r,c] = key.split(',').map(Number);
-  const cell = board[r]?.[c];
-  if (!cell) continue;
-  if (cell.special === SPECIAL.CARGO || isCargo2(cell)) continue;
+  // Crack-only cells: damage ice + feedback, but KEEP the tile visible
+  for (const key of crackOnly){
+    const [r,c] = key.split(',').map(Number);
 
-  // ✅ ICE FIRST: take damage; if still iced, DO NOT clear the tile
-  const wasIced = (iceMap?.[r]?.[c] ?? 0) > 0;
-  if (wasIced) {
-    const didDamage = damageIceAt(r, c);
-    if (didDamage) {
-      // Visual feedback for ice crack
+    if (damageIceAt(r, c)){
       const cx = padPx + c*(tilePx+gapPx) + tilePx*0.5;
       const cy = padPx + r*(tilePx+gapPx) + tilePx*0.5;
       spawnSparkBurst(cx, cy, 8, 0.7);
@@ -2170,21 +2196,42 @@ function pickSpecialFromGroups(groups, swapA, swapB){
       beep(620, 0.04, 'sine', 0.03);
     }
 
-    // if ice remains after damage, the tile stays encased
-    if ((iceMap?.[r]?.[c] ?? 0) > 0) {
-      continue;
+    // Ensure the underlying tile doesn't remain faded from any prior anim state
+    const cell = board[r]?.[c];
+    if (cell){
+      const a = animMap.get(cell.id);
+      if (a){
+        a.alpha = 1;
+        a.scale = 1;
+        a.shake = 0;
+      }
     }
-    // else: ice just broke this hit → allow normal clear below
   }
 
-  // ✅ normal clear (only happens if no ice, or ice just broke)
-  animMap.delete(cell.id);
-  board[r][c] = null;
+  // Real clears: if iced, break last layer first, then remove tile
+  for (const key of realClear){
+    const [r,c] = key.split(',').map(Number);
+    const cell = board[r]?.[c];
+    if (!cell) continue;
+    if (cell.special === SPECIAL.CARGO || isCargo2(cell)) continue;
+
+    // If this cell had ice, this hit breaks the final layer
+    if ((iceMap?.[r]?.[c] ?? 0) > 0){
+      if (damageIceAt(r, c)){
+        const cx = padPx + c*(tilePx+gapPx) + tilePx*0.5;
+        const cy = padPx + r*(tilePx+gapPx) + tilePx*0.5;
+        spawnSparkBurst(cx, cy, 10, 0.9);
+        spawnPopRing(cx, cy, tilePx*0.12, tilePx*0.48, 0.18);
+        beep(680, 0.05, 'sine', 0.035);
+      }
+    }
+
+    animMap.delete(cell.id);
+    board[r][c] = null;
+  }
+
+  return cleared;
 }
-
-    toast(`+${points}`);
-    return cleared;
-  }
 
   function checkCargoBottom(){
   for (let c=0; c<COLS; c++){
