@@ -41,7 +41,7 @@
   const CASCADE_PAUSE_MS = 55;
 
   // Canvas feel
-  const FLOAT = {amp: 2.2, speed: 0.9};
+  const FLOAT = {amp: 0.8, speed: 0.3};
   const DROP_EASE = 14;      // higher = snappier
   const SWAP_EASE = 18;
   const CLEAR_EASE = 16;
