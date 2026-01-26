@@ -575,19 +575,20 @@ if (mode === 'practice') {
     }
   }
 
-  function init() {
-    // player id
-    if (!playerId) {
-      playerId = makeId();
-      localStorage.setItem('cs_playerId', playerId);
-    }
+  async function init() {
+  // player id
+  if (!playerId) {
+    playerId = makeId();
+    localStorage.setItem('cs_playerId', playerId);
+  }
 
-    // name
-    if (!playerName) playerName = 'Player';
-    nameInput.value = playerName;
+  // name
+  if (!playerName) playerName = 'Player';
+  nameInput.value = playerName;
 
-    // init game engine
-    window.ColorSwapGame.init({
+  // ✅ await engine init so failures don’t silently kill the game
+  try {
+    await window.ColorSwapGame.init({
       boardId: 'board',
       boardWrapId: 'boardWrap',
       toastId: 'toast',
@@ -595,19 +596,22 @@ if (mode === 'practice') {
       scoreId: 'myScore',
       comboId: 'comboLabel',
       swapsId: 'swapsLabel',
+      goalPointsId: 'goalPoints',   // ✅ add these two if you use them in game.js
+      goalCargoId: 'goalCargo'
     });
-    window.ColorSwapGame.setLocked(true);
-    window.ColorSwapGame.setSoundEnabled(soundOn);
+  } catch (err) {
+    console.error(err);
+    alert(err?.message || String(err));
+    return;
+  }
 
-    // game -> multiplayer score updates (throttled)
-    window.ColorSwapGame.onScoreChange(() => {
-      if (mode === 'room') sendScoreThrottled();
-    });
+  window.ColorSwapGame.setLocked(true);
+  window.ColorSwapGame.setSoundEnabled(soundOn);
 
-    // buttons
-hintBtn.addEventListener('click', () => window.ColorSwapGame.showHint());
-syncHintAvailability(); // ✅ ensure correct state on first load
-soundBtn.addEventListener('click', () => setSound(!soundOn));
+  // buttons
+  hintBtn.addEventListener('click', () => window.ColorSwapGame.showHint());
+  syncHintAvailability();
+  soundBtn.addEventListener('click', () => setSound(!soundOn));
 
     settingsBtn.addEventListener('click', () => {
   // toggle settings like a drawer
