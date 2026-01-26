@@ -17,13 +17,17 @@
     { name: 'Coral',  a: '#ff5b5b', b: '#ff9a5b' },
   ];
 
-  const SPECIAL = {
+    const SPECIAL = {
     NONE: 'none',
     STRIPED_H: 'striped-h',
     STRIPED_V: 'striped-v',
     WRAPPED: 'wrapped',
     BOMB: 'bomb',
     CARGO: 'cargo',
+
+    // 2x2 cargo entity
+    CARGO2: 'cargo2',            // anchor (top-left)
+    CARGO2_PART: 'cargo2-part',  // other 3 cells
   };
 
   const BASE_POINTS_PER_TILE = 10;
@@ -175,6 +179,138 @@
 
   function randColor(){ return Math.floor(Math.random() * COLORS.length); }
   function makeCell(color, special=SPECIAL.NONE){ return { color, special, id: uid++ }; }
+    // =========================
+  // 2x2 CARGO (entity system)
+  // =========================
+  let cargo2NextId = 1;
+  const cargo2Map = new Map(); // id -> { id, r, c } anchor top-left
+
+  function isCargo2(cell){
+    return cell && (cell.special === SPECIAL.CARGO2 || cell.special === SPECIAL.CARGO2_PART);
+  }
+
+  function canPlaceCargo2At(r, c){
+    if (!inBounds(r, c) || !inBounds(r+1, c+1)) return false;
+
+    // must occupy 4 existing non-null tiles (we replace them)
+    const spots = [
+      [r,c],[r,c+1],
+      [r+1,c],[r+1,c+1],
+    ];
+
+    for (const [rr,cc] of spots){
+      const cell = board[rr]?.[cc];
+      if (!cell) return false;
+      if (cell.special === SPECIAL.CARGO) return false;
+      if (isCargo2(cell)) return false;
+    }
+    return true;
+  }
+
+  function placeCargo2(r, c){
+    const id = cargo2NextId++;
+    cargo2Map.set(id, { id, r, c });
+
+    // anchor (top-left)
+    board[r][c] = makeCell(randColor(), SPECIAL.CARGO2);
+    board[r][c].cargoId = id;
+
+    // parts
+    board[r][c+1] = makeCell(randColor(), SPECIAL.CARGO2_PART);
+    board[r][c+1].cargoId = id;
+
+    board[r+1][c] = makeCell(randColor(), SPECIAL.CARGO2_PART);
+    board[r+1][c].cargoId = id;
+
+    board[r+1][c+1] = makeCell(randColor(), SPECIAL.CARGO2_PART);
+    board[r+1][c+1].cargoId = id;
+  }
+
+  function spawnCargo2AtTop(){
+    const tries = 12;
+    for (let t=0; t<tries; t++){
+      const r = 0;
+      const c = Math.floor(Math.random() * (COLS - 1));
+      if (canPlaceCargo2At(r, c)){
+        placeCargo2(r, c);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function stepCargo2GravityOnce(){
+    let moved = false;
+
+    // move bottom-most first
+    const entities = Array.from(cargo2Map.values()).sort((a,b)=> (b.r - a.r));
+
+    for (const e of entities){
+      const r = e.r, c = e.c;
+
+      // need space below bottom row: cells (r+2,c) and (r+2,c+1)
+      if (!inBounds(r+2, c) || !inBounds(r+2, c+1)) continue;
+
+      if (board[r+2][c] === null && board[r+2][c+1] === null){
+        const a00 = board[r][c];
+        const a01 = board[r][c+1];
+        const a10 = board[r+1][c];
+        const a11 = board[r+1][c+1];
+
+        // clear top row
+        board[r][c] = null;
+        board[r][c+1] = null;
+
+        // shift down
+        board[r+1][c]   = a00;
+        board[r+1][c+1] = a01;
+        board[r+2][c]   = a10;
+        board[r+2][c+1] = a11;
+
+        e.r = r + 1;
+        cargo2Map.set(e.id, e);
+        moved = true;
+      }
+    }
+    return moved;
+  }
+
+  function settleCargo2Gravity(){
+    let moved;
+    do { moved = stepCargo2GravityOnce(); }
+    while (moved);
+  }
+
+  function resolveCargo2Delivered(){
+    let delivered = false;
+    for (const e of Array.from(cargo2Map.values())){
+      // bottom row of 2x2 is e.r+1; delivered when that hits ROWS-1
+      if (e.r + 1 === ROWS - 1){
+        const bonus = Math.round((CARGO_BONUS * 2) * comboMult);
+        setScore(score + bonus);
+        toast(`Big cargo delivered! +${bonus}`);
+
+        const px = padPx + e.c*(tilePx+gapPx) + tilePx;
+        const py = padPx + e.r*(tilePx+gapPx) + tilePx;
+        spawnPopRing(px, py, tilePx*0.25, tilePx*2.0, 0.35);
+        spawnSparkBurst(px, py, 36, 1.6);
+        addShake(12, 0.18);
+
+        // remove all 4 cells
+        for (let rr=e.r; rr<=e.r+1; rr++){
+          for (let cc=e.c; cc<=e.c+1; cc++){
+            const cell = board[rr][cc];
+            if (cell) animMap.delete(cell.id);
+            board[rr][cc] = null;
+          }
+        }
+        cargo2Map.delete(e.id);
+        delivered = true;
+      }
+    }
+    return delivered;
+  }
+
 
   function hexToRgb(hex){
     const h = hex.replace('#','');
@@ -506,7 +642,9 @@
 
     let img = null;
     if (cell.special === SPECIAL.BOMB) img = (SPRITES && SPRITES.colorBomb) ? SPRITES.colorBomb : null;
-    else if (cell.special === SPECIAL.CARGO) img = (SPRITES && SPRITES.cargo) ? SPRITES.cargo : null;
+    else if (cell.special === SPECIAL.CARGO || cell.special === SPECIAL.CARGO2 || cell.special === SPECIAL.CARGO2_PART)
+      img = (SPRITES && SPRITES.cargo) ? SPRITES.cargo : null;
+
     else img = (SPRITES && SPRITES.gems && SPRITES.gems[cell.color]) ? SPRITES.gems[cell.color] : null;
 
     if (img){
@@ -1072,6 +1210,7 @@
     // Real board bootstrap
     generateBoardNoMatches();
     spawnCargoAtTop();
+    spawnCargo2AtTop();
     initIceMap();
     syncAnimTargetsFromBoard();
     setAnimInstantToTargets();
@@ -1222,8 +1361,8 @@
         const sameColor =
           c<COLS &&
           prev && cur &&
-          prev.special !== SPECIAL.CARGO &&
-          cur.special !== SPECIAL.CARGO &&
+          prev.special !== SPECIAL.CARGO && !isCargo2(prev) &&
+          cur.special !== SPECIAL.CARGO && !isCargo2(cur) &&
           prev.color === cur.color;
 
         if (!sameColor){
@@ -1252,8 +1391,8 @@
         const sameColor =
           r<ROWS &&
           prev && cur &&
-          prev.special !== SPECIAL.CARGO &&
-          cur.special !== SPECIAL.CARGO &&
+          prev.special !== SPECIAL.CARGO && !isCargo2(prev) &&
+          cur.special !== SPECIAL.CARGO && !isCargo2(cur) &&
           prev.color === cur.color;
 
         if (!sameColor){
@@ -1314,7 +1453,7 @@
           if (A.special === SPECIAL.CARGO) continue;
           if (B.special === SPECIAL.CARGO) continue;
 
-          if (isSpecial(A) || isSpecial(B)) return [a,b];
+          if (isBomb(A) || isBomb(B)) return [a,b];
 
           swapInBoard(a,b);
           const ok = findMatches().matches.size > 0;
@@ -1600,7 +1739,8 @@
         const [r,c] = key.split(',').map(Number);
         const cell = board[r]?.[c];
         if (!cell) continue;
-        if (cell.special === SPECIAL.CARGO) continue;
+        if (cell.special === SPECIAL.CARGO || isCargo2(cell)) continue;
+
 
         if (cell.special === SPECIAL.STRIPED_H){
           // Clear logic
@@ -1727,22 +1867,45 @@
   }
 
   function dropTiles(){
-    const movedIds = [];
-    for (let c=0; c<COLS; c++){
-      let write = ROWS - 1;
-      for (let r=ROWS-1; r>=0; r--){
-        if (board[r][c] !== null){
-          if (write !== r){
-            board[write][c] = board[r][c];
-            board[r][c] = null;
-            movedIds.push(board[write][c].id);
+  const movedIds = [];
+
+  for (let c=0; c<COLS; c++){
+    let write = ROWS - 1;
+
+    for (let r=ROWS-1; r>=0; r--){
+      const cell = board[r][c];
+
+      // blockers stay put; also reset write pointer above them
+      if (cell && (cell.special === SPECIAL.CARGO || isCargo2(cell))){
+        write = r - 1;
+        continue;
+      }
+
+      if (cell !== null){
+        if (write !== r){
+          // find next write spot that isn't a blocker
+          while (write >= 0){
+            const wcell = board[write][c];
+            if (wcell && (wcell.special === SPECIAL.CARGO || isCargo2(wcell))){
+              write--;
+              continue;
+            }
+            break;
           }
-          write--;
+
+          if (write >= 0 && write !== r){
+            board[write][c] = cell;
+            board[r][c] = null;
+            movedIds.push(cell.id);
+          }
         }
+        write--;
       }
     }
-    return movedIds;
   }
+
+  return movedIds;
+}
 
   function refillTiles(){
     for (let r=0; r<ROWS; r++){
@@ -1776,7 +1939,8 @@
       const [r,c] = key.split(',').map(Number);
       const cell = board[r]?.[c];
       if (!cell) continue;
-      if (cell.special === SPECIAL.CARGO) continue;
+      if (cell.special === SPECIAL.CARGO || isCargo2(cell)) continue;
+
 
       ensureAnimForCell(cell, r, c);
       const a = animMap.get(cell.id);
@@ -1798,7 +1962,8 @@
       const [r,c] = key.split(',').map(Number);
       const cell = board[r]?.[c];
       if (!cell) continue;
-      if (cell.special === SPECIAL.CARGO) continue;
+      if (cell.special === SPECIAL.CARGO || isCargo2(cell)) continue;
+
       const a = animMap.get(cell.id);
       if (!a) continue;
       a.tScale = 0.55;
@@ -1837,7 +2002,7 @@
       const [r,c] = key.split(',').map(Number);
       const cell = board[r]?.[c];
       if (!cell) continue;
-      if (cell.special === SPECIAL.CARGO) continue;
+      if (cell.special === SPECIAL.CARGO || isCargo2(cell)) continue;
             // Ice takes damage when something on that cell is cleared
       if (damageIceAt(r, c)){
         // small juice for ice crack (optional)
@@ -1908,12 +2073,17 @@
 
       dropTiles();
       refillTiles();
+      settleCargo2Gravity();
       syncAnimTargetsFromBoard();
       await animateDropCanvas();
+      
+      let delivered1 = checkCargoBottom();
+      let delivered2 = resolveCargo2Delivered();
 
-      if (checkCargoBottom()){
+      if (delivered1 || delivered2){
         dropTiles();
         refillTiles();
+        settleCargo2Gravity();
         syncAnimTargetsFromBoard();
         await animateDropCanvas();
       }
@@ -1926,6 +2096,7 @@
       animMap.clear();
       generateBoardNoMatches();
       spawnCargoAtTop();
+      spawnCargo2AtTop();
       initIceMap();
       syncAnimTargetsFromBoard();
       setAnimInstantToTargets();
@@ -1953,6 +2124,7 @@
     animMap.clear();
     generateBoardNoMatches();
     spawnCargoAtTop();
+    spawnCargo2AtTop();
     initIceMap();
     syncAnimTargetsFromBoard();
     setAnimInstantToTargets();
@@ -1972,6 +2144,7 @@ if (!pair){
   animMap.clear();
   generateBoardNoMatches();
   spawnCargoAtTop();
+  spawnCargo2AtTop();
   initIceMap();
   syncAnimTargetsFromBoard();
   setAnimInstantToTargets();
@@ -2086,8 +2259,8 @@ setTimeout(()=>hintSet.clear(), 1000);
     if (!isAdjacent(a,b)) return;
 
     // disallow swapping cargo directly
-    if (board[a.r][a.c].special === SPECIAL.CARGO) return;
-    if (board[b.r][b.c].special === SPECIAL.CARGO) return;
+    if (board[a.r][a.c].special === SPECIAL.CARGO || isCargo2(board[a.r][a.c])) return;
+    if (board[b.r][b.c].special === SPECIAL.CARGO || isCargo2(board[b.r][b.c])) return;
 
     busy = true;
 
@@ -2114,16 +2287,22 @@ setTimeout(()=>hintSet.clear(), 1000);
       await clearMatches(specialCombo.clear);
 
       dropTiles();
-      refillTiles();
-      syncAnimTargetsFromBoard();
-      await animateDropCanvas();
+refillTiles();
+settleCargo2Gravity();
+syncAnimTargetsFromBoard();
+await animateDropCanvas();
 
-      if (checkCargoBottom()){
-        dropTiles();
-        refillTiles();
-        syncAnimTargetsFromBoard();
-        await animateDropCanvas();
-      }
+const delivered1 = checkCargoBottom();
+const delivered2 = resolveCargo2Delivered();
+
+if (delivered1 || delivered2){
+  dropTiles();
+  refillTiles();
+  settleCargo2Gravity();
+  syncAnimTargetsFromBoard();
+  await animateDropCanvas();
+}
+
 
       await resolveBoard(null, null);
 
@@ -2145,16 +2324,21 @@ setTimeout(()=>hintSet.clear(), 1000);
       await clearMatches(singleSpecial.clear);
 
       dropTiles();
-      refillTiles();
-      syncAnimTargetsFromBoard();
-      await animateDropCanvas();
+refillTiles();
+settleCargo2Gravity();
+syncAnimTargetsFromBoard();
+await animateDropCanvas();
 
-      if (checkCargoBottom()){
-        dropTiles();
-        refillTiles();
-        syncAnimTargetsFromBoard();
-        await animateDropCanvas();
-      }
+const delivered1 = checkCargoBottom();
+const delivered2 = resolveCargo2Delivered();
+
+if (delivered1 || delivered2){
+  dropTiles();
+  refillTiles();
+  settleCargo2Gravity();
+  syncAnimTargetsFromBoard();
+  await animateDropCanvas();
+}
 
       await resolveBoard(null, null);
 
