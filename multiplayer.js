@@ -78,6 +78,11 @@
   let activeRoundIndex = null;
   let finalSentForRound = null;
 
+  // practice mode tracking
+  let practiceDurationSec = 90;
+  let practiceEndAt = null;
+  let practiceFinished = false;
+
   // smooth tick
   let tickHandle = null;
 
@@ -199,7 +204,18 @@
 
     ws.addEventListener('message', (ev) => {
       let msg;
-      try { msg = JSON.parse(ev.data); } catch { return; }
+      try { 
+        msg = JSON.parse(ev.data); 
+      } catch (err) {
+        console.error('Failed to parse WebSocket message:', err);
+        return;
+      }
+      
+      // Validate message has expected structure
+      if (!msg || typeof msg.type !== 'string') {
+        console.warn('Invalid message format:', msg);
+        return;
+      }
 
       if (msg.type === 'hello' && msg.serverNow) {
         serverOffsetMs = Number(msg.serverNow) - Date.now();
@@ -366,42 +382,35 @@
   }
 
   function tick() {
-  // PRACTICE timed mode (local)
-  if (mode === 'practice') {
-    if (!practiceEndAt) {
-      setTimerDisplay(null);
+    // PRACTICE timed mode (local)
+    if (mode === 'practice') {
+      if (!practiceEndAt) {
+        setTimerDisplay(null);
+        return;
+      }
+
+      const msLeft = practiceEndAt - Date.now();
+      if (msLeft > 0) {
+        setTimerDisplay(msLeft);
+        return;
+      }
+
+      // ended (show once)
+      setTimerDisplay(0);
+      if (!practiceFinished) {
+        practiceFinished = true;
+        window.ColorSwapGame.setLocked(true);
+
+        finalYou.textContent = String(window.ColorSwapGame.getScore());
+        finalOpp.textContent = '—';
+        winnerLine.textContent = 'Practice Complete';
+        resultMsg.textContent = 'Nice run. Tap "Close" to keep practicing or open Home to start a duel.';
+        showOverlay('result');
+      }
       return;
     }
 
-    const msLeft = practiceEndAt - Date.now();
-    if (msLeft > 0) {
-      setTimerDisplay(msLeft);
-      return;
-    }
-
-    // ended (show once)
-    setTimerDisplay(0);
-    if (!practiceFinished) {
-      practiceFinished = true;
-      window.ColorSwapGame.setLocked(true);
-
-      finalYou.textContent = String(window.ColorSwapGame.getScore());
-      finalOpp.textContent = '—';
-      winnerLine.textContent = 'Practice Complete';
-      resultMsg.textContent = 'Nice run. Tap “Close” to keep practicing or open Home to start a duel.';
-      showOverlay('result');
-    }
-    return;
-  }
-
-  if (!room || !room.round) {
-    setTimerDisplay(null);
-    return;
-  }
-}
-
-
-  function tick() {
+    // MULTIPLAYER mode
     if (!room || !room.round) {
       setTimerDisplay(null);
       return;
@@ -515,8 +524,10 @@
   else showOverlay('settings');
 });
 
-closeSettingsBtn.addEventListener('click', () => showOverlay(null));
-closeSettingsBtn2.addEventListener('click', () => showOverlay(null));
+// Single handler for both close buttons
+const closeSettings = () => showOverlay(null);
+closeSettingsBtn.addEventListener('click', closeSettings);
+closeSettingsBtn2.addEventListener('click', closeSettings);
 
 // tap outside the card to close
 settingsOverlay.addEventListener('click', (e) => {

@@ -69,6 +69,14 @@
   let comboMult = 1;
   let cascadeCount = 0;
 
+  // Goal tracking
+  let goalPointsEl = null;
+  let goalCargoEl = null;
+  let pointsGoal = 0;
+  let cargoGoal = 0;
+  let cargoDelivered = 0;
+  let goalsMet = false;
+
   let onScore = () => {};
   let onSwaps = () => {};
   let onCombo = () => {};
@@ -311,6 +319,35 @@
     return delivered;
   }
 
+  function stepCargoGravityOnce(){
+    let moved = false;
+
+    // Process bottom-up so we don't move the same cargo twice
+    for (let r = ROWS - 2; r >= 0; r--){
+      for (let c = 0; c < COLS; c++){
+        const cell = board[r][c];
+        
+        // Only move regular cargo (not cargo2 parts)
+        if (cell && cell.special === SPECIAL.CARGO){
+          // Check if space below is empty
+          if (board[r + 1][c] === null){
+            // Move cargo down
+            board[r + 1][c] = cell;
+            board[r][c] = null;
+            moved = true;
+          }
+        }
+      }
+    }
+    
+    return moved;
+  }
+
+  function settleCargoGravity(){
+    let moved;
+    do { moved = stepCargoGravityOnce(); }
+    while (moved);
+  }
 
   function hexToRgb(hex){
     const h = hex.replace('#','');
@@ -1221,6 +1258,8 @@ function checkGoalsAndCelebrate(){
     scoreEl = document.getElementById(ui.scoreId || 'myScore');
     comboEl = document.getElementById(ui.comboId || 'comboLabel');
     swapsEl = document.getElementById(ui.swapsId || 'swapsLabel');
+    goalPointsEl = document.getElementById(ui.goalPointsId || 'goalPoints');
+    goalCargoEl = document.getElementById(ui.goalCargoId || 'goalCargo');
 
     // We expect the "board" element id to now be a <canvas>.
     // If it's a div, we replace it with a canvas to keep your HTML mostly unchanged.
@@ -1230,12 +1269,15 @@ function checkGoalsAndCelebrate(){
     if (boardNode.tagName.toLowerCase() === 'canvas'){
       canvas = boardNode;
     } else {
+      // Create canvas element
       const cv = document.createElement('canvas');
       cv.id = boardNode.id;
-      cv.className = boardNode.className; // keep styling hooks
+      cv.className = 'board';  // Explicit class name for CSS
+      cv.style.width = '100%';
+      cv.style.height = '100%';
       cv.setAttribute('aria-label', 'Match-3 board');
       cv.setAttribute('role', 'application');
-      boardNode.replaceWith(cv);
+      boardNode.parentNode.replaceChild(cv, boardNode);
       canvas = cv;
     }
 
@@ -1938,8 +1980,14 @@ function pickSpecialFromGroups(groups, swapA, swapB){
 
       // blockers stay put; also reset write pointer above them
       if (cell && isCargo2(cell)){
-  write = r - 1;
-  continue;
+        write = r - 1;
+        continue;
+      }
+      
+      // Regular cargo should NOT fall with normal tiles - it has its own gravity
+      if (cell && cell.special === SPECIAL.CARGO){
+        write = r - 1;
+        continue;
       }
 
       if (cell !== null){
@@ -2066,10 +2114,12 @@ if (wcell && isCargo2(wcell)){
       if (cell.special === SPECIAL.CARGO || isCargo2(cell)) continue;
             // Ice takes damage when something on that cell is cleared
       if (damageIceAt(r, c)){
-        // small juice for ice crack (optional)
+        // Visual feedback for ice crack
         const cx = padPx + c*(tilePx+gapPx) + tilePx*0.5;
         const cy = padPx + r*(tilePx+gapPx) + tilePx*0.5;
-        spawnSparkBurst(cx, cy, 6, 0.6);
+        spawnSparkBurst(cx, cy, 8, 0.7);
+        spawnPopRing(cx, cy, tilePx*0.1, tilePx*0.4, 0.15);
+        beep(620, 0.04, 'sine', 0.03); // Ice crack sound
       }
 
       // remove anim state too
@@ -2086,7 +2136,6 @@ if (wcell && isCargo2(wcell)){
     const cell = board[ROWS-1][c];
     if (cell && cell.special === SPECIAL.CARGO){
       cargoDelivered++;
-      updateHUD();
 
       const bonus = Math.round(CARGO_BONUS * comboMult);
       setScore(score + bonus);
@@ -2095,6 +2144,10 @@ if (wcell && isCargo2(wcell)){
 
       animMap.delete(cell.id);
       board[ROWS-1][c] = null;
+      
+      updateHUD(); // Update HUD after all changes
+      checkGoalsAndCelebrate(); // Check if goals met
+      
       return true;
     }
   }
@@ -2138,7 +2191,8 @@ if (wcell && isCargo2(wcell)){
 
       dropTiles();
       refillTiles();
-      settleCargo2Gravity();
+      settleCargoGravity();      // Regular 1x1 cargo gravity
+      settleCargo2Gravity();     // 2x2 cargo gravity
       syncAnimTargetsFromBoard();
       await animateDropCanvas();
       
@@ -2148,9 +2202,14 @@ if (wcell && isCargo2(wcell)){
       if (delivered1 || delivered2){
         dropTiles();
         refillTiles();
-        settleCargo2Gravity();
+        settleCargoGravity();      // Regular 1x1 cargo gravity
+        settleCargo2Gravity();     // 2x2 cargo gravity
         syncAnimTargetsFromBoard();
         await animateDropCanvas();
+        
+        // Chance to spawn new cargo after delivery
+        if (Math.random() < 0.20) spawnCargoAtTop();
+        if (Math.random() < 0.10) spawnCargo2AtTop();
       }
 
       await sleep(CASCADE_PAUSE_MS);
@@ -2195,9 +2254,15 @@ if (wcell && isCargo2(wcell)){
     spawnCargoAtTop();
     spawnCargo2AtTop();
     initIceMap();
+    
+    // Let cargo settle to proper positions before game starts
+    settleCargoGravity();
+    settleCargo2Gravity();
+    
     syncAnimTargetsFromBoard();
     setAnimInstantToTargets();
   }
+
   /*
   // =========================
   // IMPORTANT: Update Part 1 showHint to use real hint logic
@@ -2356,21 +2421,23 @@ setTimeout(()=>hintSet.clear(), 1000);
       await clearMatches(specialCombo.clear);
 
       dropTiles();
-refillTiles();
-settleCargo2Gravity();
-syncAnimTargetsFromBoard();
-await animateDropCanvas();
+      refillTiles();
+      settleCargoGravity();      // ADD THIS - Regular cargo gravity
+      settleCargo2Gravity();
+      syncAnimTargetsFromBoard();
+      await animateDropCanvas();
 
-const delivered1 = checkCargoBottom();
-const delivered2 = resolveCargo2Delivered();
+      const delivered1 = checkCargoBottom();
+      const delivered2 = resolveCargo2Delivered();
 
-if (delivered1 || delivered2){
-  dropTiles();
-  refillTiles();
-  settleCargo2Gravity();
-  syncAnimTargetsFromBoard();
-  await animateDropCanvas();
-}
+      if (delivered1 || delivered2){
+        dropTiles();
+        refillTiles();
+        settleCargoGravity();    // ADD THIS - Regular cargo gravity
+        settleCargo2Gravity();
+        syncAnimTargetsFromBoard();
+        await animateDropCanvas();
+      }
 
 
       await resolveBoard(null, null);
@@ -2393,21 +2460,23 @@ if (delivered1 || delivered2){
       await clearMatches(singleSpecial.clear);
 
       dropTiles();
-refillTiles();
-settleCargo2Gravity();
-syncAnimTargetsFromBoard();
-await animateDropCanvas();
+      refillTiles();
+      settleCargoGravity();      // ADD THIS
+      settleCargo2Gravity();
+      syncAnimTargetsFromBoard();
+      await animateDropCanvas();
 
-const delivered1 = checkCargoBottom();
-const delivered2 = resolveCargo2Delivered();
+      const delivered1 = checkCargoBottom();
+      const delivered2 = resolveCargo2Delivered();
 
-if (delivered1 || delivered2){
-  dropTiles();
-  refillTiles();
-  settleCargo2Gravity();
-  syncAnimTargetsFromBoard();
-  await animateDropCanvas();
-}
+      if (delivered1 || delivered2){
+        dropTiles();
+        refillTiles();
+        settleCargoGravity();    // ADD THIS
+        settleCargo2Gravity();
+        syncAnimTargetsFromBoard();
+        await animateDropCanvas();
+      }
 
       await resolveBoard(null, null);
 
