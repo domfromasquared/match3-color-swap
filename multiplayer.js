@@ -74,7 +74,6 @@
   // time sync
   let serverOffsetMs = 0; // serverNow - Date.now()
 
-  
   // round tracking
   let activeRoundIndex = null;
   let finalSentForRound = null;
@@ -460,9 +459,19 @@
     hintBtn.addEventListener('click', () => window.ColorSwapGame.showHint());
     soundBtn.addEventListener('click', () => setSound(!soundOn));
 
-    settingsBtn.addEventListener('click', () => showOverlay('settings'));
-    closeSettingsBtn.addEventListener('click', () => showOverlay(null));
-    closeSettingsBtn2.addEventListener('click', () => showOverlay(null));
+    settingsBtn.addEventListener('click', () => {
+  // toggle settings like a drawer
+  if (settingsOverlay.classList.contains('show')) showOverlay(null);
+  else showOverlay('settings');
+});
+
+closeSettingsBtn.addEventListener('click', () => showOverlay(null));
+closeSettingsBtn2.addEventListener('click', () => showOverlay(null));
+
+// tap outside the card to close
+settingsOverlay.addEventListener('click', (e) => {
+  if (e.target === settingsOverlay) showOverlay(null);
+});
 
     copyRoomBtn.addEventListener('click', copyRoomCode);
     copyRoomBtn2.addEventListener('click', copyRoomCode);
