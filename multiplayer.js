@@ -529,14 +529,23 @@ if (mode === 'practice') {
         showOverlay('start');
         const sLeft = Math.max(0, Math.ceil((startAt - now) / 1000));
         countdownBig.textContent = String(Math.min(9, sLeft));
-        setTimerDisplay(endAt - startAt);
+        if (currentObjective.type === 'timed-score') setTimerDisplay(endAt - startAt);
+else setTimerDisplay(null);
         window.ColorSwapGame.setLocked(true);
       } else if (now >= startAt && now < endAt) {
-        showOverlay(null);
-        window.ColorSwapGame.setLocked(false);
-        setTimerDisplay(endAt - now);
-        sendScoreThrottled();
-      } else {
+  showOverlay(null);
+  window.ColorSwapGame.setLocked(false);
+
+  // ✅ Only show timer for timed-score. Hide it for score-race + cargo-race.
+  if (currentObjective.type === 'timed-score') {
+    setTimerDisplay(endAt - now);
+  } else {
+    setTimerDisplay(null);
+  }
+
+  sendScoreThrottled();
+}
+ else {
         window.ColorSwapGame.setLocked(true);
         setTimerDisplay(0);
         submitFinalIfNeeded();
