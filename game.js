@@ -1356,6 +1356,7 @@ if (!locked){
 
   function getScore(){ return score; }
   function getSwaps(){ return swaps; }
+  function getCargoDelivered(){ return cargoDelivered; }
 
   function onScoreChange(fn){ onScore = typeof fn === 'function' ? fn : ()=>{}; }
   function onSwapsChange(fn){ onSwaps = typeof fn === 'function' ? fn : ()=>{}; }
@@ -1369,6 +1370,7 @@ if (!locked){
     setSoundEnabled,
     getScore,
     getSwaps,
+    getCargoDelivered,
     onScoreChange,
     onSwapsChange,
     onComboChange,
@@ -2204,10 +2206,11 @@ if (wcell && isCargo2(wcell)){
 
       await clearMatches(matches);
 
-      dropTiles();
-      refillTiles();
-      settleCargoGravity();      // Regular 1x1 cargo gravity
-      settleCargo2Gravity();     // 2x2 cargo gravity
+      dropTiles();            // normal gems fall
+settleCargoGravity();  // 1x1 cargo falls into empty space
+settleCargo2Gravity(); // 2x2 cargo settles as an entity
+dropTiles();            // gems fall again after cargo moves
+refillTiles();     // 2x2 cargo gravity
       syncAnimTargetsFromBoard();
       await animateDropCanvas();
       
@@ -2215,10 +2218,11 @@ if (wcell && isCargo2(wcell)){
       let delivered2 = resolveCargo2Delivered();
 
       if (delivered1 || delivered2){
-        dropTiles();
-        refillTiles();
-        settleCargoGravity();      // Regular 1x1 cargo gravity
-        settleCargo2Gravity();     // 2x2 cargo gravity
+        dropTiles();            // normal gems fall
+settleCargoGravity();  // 1x1 cargo falls into empty space
+settleCargo2Gravity(); // 2x2 cargo settles as an entity
+dropTiles();            // gems fall again after cargo moves
+refillTiles();     // 2x2 cargo gravity
         syncAnimTargetsFromBoard();
         await animateDropCanvas();
         
@@ -2435,10 +2439,11 @@ setTimeout(()=>hintSet.clear(), 1000);
 
       await clearMatches(specialCombo.clear);
 
-      dropTiles();
-      refillTiles();
-      settleCargoGravity();      // ADD THIS - Regular cargo gravity
-      settleCargo2Gravity();
+      dropTiles();            // normal gems fall
+settleCargoGravity();  // 1x1 cargo falls into empty space
+settleCargo2Gravity(); // 2x2 cargo settles as an entity
+dropTiles();            // gems fall again after cargo moves
+refillTiles();
       syncAnimTargetsFromBoard();
       await animateDropCanvas();
 
@@ -2446,10 +2451,11 @@ setTimeout(()=>hintSet.clear(), 1000);
       const delivered2 = resolveCargo2Delivered();
 
       if (delivered1 || delivered2){
-        dropTiles();
-        refillTiles();
-        settleCargoGravity();    // ADD THIS - Regular cargo gravity
-        settleCargo2Gravity();
+        dropTiles();            // normal gems fall
+settleCargoGravity();  // 1x1 cargo falls into empty space
+settleCargo2Gravity(); // 2x2 cargo settles as an entity
+dropTiles();            // gems fall again after cargo moves
+refillTiles();
         syncAnimTargetsFromBoard();
         await animateDropCanvas();
       }
@@ -2486,10 +2492,11 @@ setTimeout(()=>hintSet.clear(), 1000);
       const delivered2 = resolveCargo2Delivered();
 
       if (delivered1 || delivered2){
-        dropTiles();
-        refillTiles();
-        settleCargoGravity();    // ADD THIS
-        settleCargo2Gravity();
+        dropTiles();            // normal gems fall
+settleCargoGravity();  // 1x1 cargo falls into empty space
+settleCargo2Gravity(); // 2x2 cargo settles as an entity
+dropTiles();            // gems fall again after cargo moves
+refillTiles();
         syncAnimTargetsFromBoard();
         await animateDropCanvas();
       }

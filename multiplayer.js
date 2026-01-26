@@ -14,6 +14,13 @@
   const timeLeft = $('timeLeft');
   const roundLabel = $('roundLabel');
 
+   // Goal UI (Home overlay)
+  const goalSelect = $('goalSelect');
+  const scoreTargetField = $('scoreTargetField');
+  const cargoTargetField = $('cargoTargetField');
+  const targetScoreInput = $('targetScoreInput');
+  const targetCargoInput = $('targetCargoInput');
+
   const hintBtn = $('hintBtn');
   const soundBtn = $('soundBtn');
   const leaveBtn = $('leaveBtn');
@@ -65,6 +72,7 @@
   let mode = 'home'; // home | practice | room
   let roomCode = null;
   let room = null;
+  let currentObjective = { type: 'timed-score', durationSec: 90, targetScore: 5000, targetCargo: 5 };
 
   // WebSocket
   let ws = null;
@@ -262,6 +270,63 @@
     ws.send(JSON.stringify(obj));
   }
 
+  function readObjectiveFromUI(durationSec) {
+    const type = (goalSelect && goalSelect.value) ? goalSelect.value : 'timed-score';
+    const dur = parseInt(durationSec, 10) || 90;
+    const tScore = Math.max(500, parseInt(targetScoreInput?.value, 10) || 5000);
+    const tCargo = Math.max(1, parseInt(targetCargoInput?.value, 10) || 5);
+    return { type, durationSec: dur, targetScore: tScore, targetCargo: tCargo };
+  }
+
+  function applyObjectiveToPractice(obj) {
+    // Practice rules:
+    // - timed-score: timer ends, highest score is the “result”
+    // - timed-cargo: timer ends, show cargo delivered (and score too)
+    // - score-race: no timer; first to target score ends locally
+
+    if (obj.type === 'score-race') {
+      practiceEndAt = null; // no timer
+      setTimerDisplay(null);
+      window.ColorSwapGame.setGoals({ pointsGoal: obj.targetScore, cargoGoal: 0 });
+      return;
+    }
+
+    practiceEndAt = Date.now() + obj.durationSec * 1000;
+    setTimerDisplay(obj.durationSec * 1000);
+
+    if (obj.type === 'timed-cargo') {
+      window.ColorSwapGame.setGoals({ pointsGoal: 0, cargoGoal: obj.targetCargo });
+      return;
+    }
+
+    // timed-score default: no explicit goals (score is the outcome)
+    window.ColorSwapGame.setGoals({ pointsGoal: 0, cargoGoal: 0 });
+  }
+
+  function endPractice(reasonText) {
+    practiceFinished = true;
+    window.ColorSwapGame.setLocked(true);
+
+    const sc = window.ColorSwapGame.getScore();
+    const cg = window.ColorSwapGame.getCargoDelivered ? window.ColorSwapGame.getCargoDelivered() : 0;
+
+    finalYou.textContent = String(sc);
+    finalOpp.textContent = '—';
+
+    if (currentObjective.type === 'timed-cargo') {
+      winnerLine.textContent = `Practice Complete — Cargo: ${cg}`;
+      resultMsg.textContent = `Most cargo mode. Delivered: ${cg}. ${reasonText || ''}`.trim();
+    } else if (currentObjective.type === 'score-race') {
+      winnerLine.textContent = `Target reached! (${currentObjective.targetScore})`;
+      resultMsg.textContent = `Score race complete. ${reasonText || ''}`.trim();
+    } else {
+      winnerLine.textContent = 'Practice Complete';
+      resultMsg.textContent = `Timed high score complete. ${reasonText || ''}`.trim();
+    }
+
+    showOverlay('result');
+  }
+
   function enterPractice(durationSec) {
   mode = 'practice';
   roomCode = null;
@@ -269,9 +334,9 @@
   activeRoundIndex = null;
   finalSentForRound = null;
 
-  practiceDurationSec = parseInt(durationSec, 10) || 90;
-  practiceEndAt = Date.now() + practiceDurationSec * 1000;
-  practiceFinished = false;
+  currentObjective = readObjectiveFromUI(durationSec);
+    practiceDurationSec = currentObjective.durationSec;
+    practiceFinished = false;
 
   setConn('Practice', 'offline');
   setRoomUI(null, null);
@@ -280,13 +345,7 @@
   window.ColorSwapGame.startNewRound();
   window.ColorSwapGame.setLocked(false);
 
-  // goals can scale with time
-  window.ColorSwapGame.setGoals({
-    pointsGoal: Math.max(3000, Math.round(practiceDurationSec * 60)), // ~60 pts/sec baseline
-    cargoGoal: practiceDurationSec >= 90 ? 3 : 2,
-  });
-
-  setTimerDisplay(practiceDurationSec * 1000);
+  applyObjectiveToPractice(currentObjective);
   oppScore.textContent = '—';
   roundLabel.textContent = '—';
 }
@@ -303,8 +362,9 @@
     setConn('Connecting…', 'offline');
     showOverlay('lobby');
 
-    sendWS({ type: 'create', playerId, playerName, durationSec });
-  }
+    const objective = readObjectiveFromUI(durationSec);
+    sendWS({ type: 'create', playerId, playerName, durationSec, objective });
+   }
 
   async function joinRoom() {
     connectWS();
@@ -320,8 +380,9 @@
     setConn('Connecting…', 'offline');
     showOverlay('lobby');
 
-    sendWS({ type: 'join', code, playerId, playerName });
-  }
+    const objective = readObjectiveFromUI(durationSelect.value);
+    sendWS({ type: 'join', code, playerId, playerName, objective });
+   }
 
   async function leaveRoom() {
     mode = 'home';
@@ -384,6 +445,16 @@
   function tick() {
     // PRACTICE timed mode (local)
     if (mode === 'practice') {
+      if (practiceFinished) return;
+
+      // SCORE RACE: end when target reached, no timer
+      if (currentObjective.type === 'score-race') {
+        const sc = window.ColorSwapGame.getScore();
+        if (sc >= currentObjective.targetScore) endPractice('Goal reached.');
+        return;
+      }
+
+      // TIMED: show timer + end when time up
       if (!practiceEndAt) {
         setTimerDisplay(null);
         return;
@@ -395,20 +466,10 @@
         return;
       }
 
-      // ended (show once)
       setTimerDisplay(0);
-      if (!practiceFinished) {
-        practiceFinished = true;
-        window.ColorSwapGame.setLocked(true);
-
-        finalYou.textContent = String(window.ColorSwapGame.getScore());
-        finalOpp.textContent = '—';
-        winnerLine.textContent = 'Practice Complete';
-        resultMsg.textContent = 'Nice run. Tap "Close" to keep practicing or open Home to start a duel.';
-        showOverlay('result');
-      }
+      endPractice('Time up.');
       return;
-    }
+     }
 
     // MULTIPLAYER mode
     if (!room || !room.round) {
@@ -566,6 +627,18 @@ settingsOverlay.addEventListener('click', (e) => {
   showOverlay(null);
   enterPractice(durationSelect.value);
 });
+
+  // Home overlay goal UI affordances (optional)
+    function syncGoalFields() {
+      if (!goalSelect) return;
+      const v = goalSelect.value;
+      if (scoreTargetField) scoreTargetField.style.display = (v === 'score-race') ? '' : 'none';
+      if (cargoTargetField) cargoTargetField.style.display = (v === 'timed-cargo') ? '' : 'none';
+    }
+    if (goalSelect) {
+      goalSelect.addEventListener('change', syncGoalFields);
+      syncGoalFields();
+    }
 
     joinCodeInput.addEventListener('input', () => {
       joinCodeInput.value = normalizeCode(joinCodeInput.value);
