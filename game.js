@@ -2497,129 +2497,141 @@ setTimeout(()=>hintSet.clear(), 1000);
   // Swap execution (Candy Crush rules)
   // =========================
   async function trySwap(a, b){
-    if (busy || locked) return;
-    if (!isAdjacent(a,b)) return;
+  if (busy || locked) return;
+  if (!isAdjacent(a,b)) return;
 
-    // disallow swapping cargo directly
-    if (board[a.r][a.c].special === SPECIAL.CARGO || isCargo2(board[a.r][a.c])) return;
-    if (board[b.r][b.c].special === SPECIAL.CARGO || isCargo2(board[b.r][b.c])) return;
+  // ❌ disallow swapping iced tiles (ice rejects swap)
+  if ((iceMap?.[a.r]?.[a.c] ?? 0) > 0) {
+    sBad(); toast('Frozen! Break the ice first.');
+    return;
+  }
+  if ((iceMap?.[b.r]?.[b.c] ?? 0) > 0) {
+    sBad(); toast('Frozen! Break the ice first.');
+    return;
+  }
 
-    busy = true;
+  // ❌ disallow swapping cargo directly
+  if (board[a.r][a.c].special === SPECIAL.CARGO || isCargo2(board[a.r][a.c])) return;
+  if (board[b.r][b.c].special === SPECIAL.CARGO || isCargo2(board[b.r][b.c])) return;
 
-    // Animate swap visually BEFORE we commit logic (feels better)
-    await animateSwapCanvas(a, b);
+  busy = true;
 
-    // Commit swap in board state
-    swapInBoard(a, b);
+  // Animate swap visually BEFORE we commit logic (feels better)
+  await animateSwapCanvas(a, b);
 
-    // After swap, resync targets so tiles “land” in their new cells
-    syncAnimTargetsFromBoard();
+  // Commit swap in board state
+  swapInBoard(a, b);
 
-    // 1) Special + Special combos resolve immediately
-    const specialCombo = buildSpecialSwapClear(a, b);
-    if (specialCombo){
-      setSwaps(swaps + 1);
-      clearSelection();
+  // After swap, resync targets so tiles “land” in their new cells
+  syncAnimTargetsFromBoard();
 
-      cascadeCount = 0;
-      setCombo(1);
-      cascadeCount++;
-      setCombo(1 + (cascadeCount - 1) * COMBO_BONUS_STEP);
-
-      await clearMatches(specialCombo.clear);
-
-      dropTiles();            // normal gems fall
-settleCargoGravity();  // 1x1 cargo falls into empty space
-settleCargo2Gravity(); // 2x2 cargo settles as an entity
-dropTiles();            // gems fall again after cargo moves
-refillTiles();
-      syncAnimTargetsFromBoard();
-      await animateDropCanvas();
-
-      const delivered1 = checkCargoBottom();
-      const delivered2 = resolveCargo2Delivered();
-
-      if (delivered1 || delivered2){
-        dropTiles();            // normal gems fall
-settleCargoGravity();  // 1x1 cargo falls into empty space
-settleCargo2Gravity(); // 2x2 cargo settles as an entity
-dropTiles();            // gems fall again after cargo moves
-refillTiles();
-        syncAnimTargetsFromBoard();
-        await animateDropCanvas();
-      }
-
-
-      await resolveBoard(null, null);
-
-      busy = false;
-      return;
-    }
-
-    // 2) Single special activation swap (striped/wrapped/bomb with normal)
-    const singleSpecial = buildSingleSpecialSwapClear(a, b);
-    if (singleSpecial){
-      setSwaps(swaps + 1);
-      clearSelection();
-
-      cascadeCount = 0;
-      setCombo(1);
-      cascadeCount++;
-      setCombo(1 + (cascadeCount - 1) * COMBO_BONUS_STEP);
-
-      await clearMatches(singleSpecial.clear);
-
-      dropTiles();
-      settleCargoGravity();     
-      settleCargo2Gravity();    
-      dropTiles();             
-      refillTiles();
-      syncAnimTargetsFromBoard();
-      await animateDropCanvas();
-
-      const delivered1 = checkCargoBottom();
-      const delivered2 = resolveCargo2Delivered();
-
-      if (delivered1 || delivered2){
-        dropTiles();            // normal gems fall
-settleCargoGravity();  // 1x1 cargo falls into empty space
-settleCargo2Gravity(); // 2x2 cargo settles as an entity
-dropTiles();            // gems fall again after cargo moves
-refillTiles();
-        syncAnimTargetsFromBoard();
-        await animateDropCanvas();
-      }
-
-      await resolveBoard(null, null);
-
-      busy = false;
-      return;
-    }
-
-    // 3) Normal swap must create a match
-    const { matches } = findMatches();
-    if (matches.size === 0){
-      sBad();
-      toast('Swap must create a match.');
-
-      // Swap back in logic
-      // animate back (using current positions)
-      await animateSwapCanvas(b, a);
-      swapInBoard(a, b);
-
-      syncAnimTargetsFromBoard();
-      busy = false;
-      return;
-    }
-
+  // 1) Special + Special combos resolve immediately
+  const specialCombo = buildSpecialSwapClear(a, b);
+  if (specialCombo){
     setSwaps(swaps + 1);
     clearSelection();
 
-    // This matters: pass swapA/swapB so special placement prefers dragged-to tile (swapB)
-        await resolveBoard(a, b);
+    cascadeCount = 0;
+    setCombo(1);
+    cascadeCount++;
+    setCombo(1 + (cascadeCount - 1) * COMBO_BONUS_STEP);
+
+    await clearMatches(specialCombo.clear);
+
+    dropTiles();
+    settleCargoGravity();
+    settleCargo2Gravity();
+    dropTiles();
+    refillTiles();
+
+    syncAnimTargetsFromBoard();
+    await animateDropCanvas();
+
+    const delivered1 = checkCargoBottom();
+    const delivered2 = resolveCargo2Delivered();
+
+    if (delivered1 || delivered2){
+      dropTiles();
+      settleCargoGravity();
+      settleCargo2Gravity();
+      dropTiles();
+      refillTiles();
+
+      syncAnimTargetsFromBoard();
+      await animateDropCanvas();
+    }
+
+    await resolveBoard(null, null);
 
     busy = false;
+    return;
   }
+
+  // 2) Single special activation swap (striped/wrapped/bomb with normal)
+  const singleSpecial = buildSingleSpecialSwapClear(a, b);
+  if (singleSpecial){
+    setSwaps(swaps + 1);
+    clearSelection();
+
+    cascadeCount = 0;
+    setCombo(1);
+    cascadeCount++;
+    setCombo(1 + (cascadeCount - 1) * COMBO_BONUS_STEP);
+
+    await clearMatches(singleSpecial.clear);
+
+    dropTiles();
+    settleCargoGravity();
+    settleCargo2Gravity();
+    dropTiles();
+    refillTiles();
+
+    syncAnimTargetsFromBoard();
+    await animateDropCanvas();
+
+    const delivered1 = checkCargoBottom();
+    const delivered2 = resolveCargo2Delivered();
+
+    if (delivered1 || delivered2){
+      dropTiles();
+      settleCargoGravity();
+      settleCargo2Gravity();
+      dropTiles();
+      refillTiles();
+
+      syncAnimTargetsFromBoard();
+      await animateDropCanvas();
+    }
+
+    await resolveBoard(null, null);
+
+    busy = false;
+    return;
+  }
+
+  // 3) Normal swap must create a match
+  const { matches } = findMatches();
+  if (matches.size === 0){
+    sBad();
+    toast('Swap must create a match.');
+
+    // Swap back in logic
+    await animateSwapCanvas(b, a);
+    swapInBoard(a, b);
+
+    syncAnimTargetsFromBoard();
+    busy = false;
+    return;
+  }
+
+  setSwaps(swaps + 1);
+  clearSelection();
+
+  // Pass swapA/swapB so special placement prefers dragged-to tile (swapB)
+  await resolveBoard(a, b);
+
+  busy = false;
+}
 
   // Wire canvas pointer input (must be inside IIFE so it can see canvas/etc.)
   function wireInput(){
