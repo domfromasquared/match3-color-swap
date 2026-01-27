@@ -158,6 +158,42 @@
           </div>
         </div>
 
+        <!-- GOAL OVERLAY -->
+<div class="overlay" id="goalOverlay" aria-modal="true" role="dialog">
+  <div class="modal">
+    <div class="modalTitleRow">
+      <h2 class="modalTitle">Choose Goal</h2>
+      <button class="xBtn" id="closeGoalBtn" type="button" aria-label="Close">×</button>
+    </div>
+
+    <p class="muted" id="goalSubtitle">Pick how this round is won.</p>
+
+    <div class="field">
+      <label for="goalSelect">Goal</label>
+      <select id="goalSelect">
+        <option value="timed-score">Timed High Score</option>
+        <option value="score-race">First to Score (Target)</option>
+        <option value="timed-cargo">Most Cargo (Target)</option>
+      </select>
+    </div>
+
+    <div class="field" id="scoreTargetField">
+      <label for="targetScoreInput">Target score</label>
+      <input id="targetScoreInput" type="number" min="100" step="100" value="5000" />
+    </div>
+
+    <div class="field" id="cargoTargetField" style="display:none;">
+      <label for="targetCargoInput">Target cargo</label>
+      <input id="targetCargoInput" type="number" min="1" step="1" value="5" />
+    </div>
+
+    <div class="row">
+      <button class="btn secondary" id="goalBackBtn" type="button">Back</button>
+      <button class="btn good" id="goalConfirmBtn" type="button">Continue</button>
+    </div>
+  </div>
+</div>
+
         <!-- LOBBY OVERLAY -->
         <div class="overlay" id="lobbyOverlay" aria-modal="true" role="dialog">
           <div class="modal">

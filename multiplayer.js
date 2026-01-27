@@ -15,11 +15,17 @@
   const roundLabel = $('roundLabel');
 
    // Goal UI (Home overlay)
-  const goalSelect = $('goalSelect');
-  const scoreTargetField = $('scoreTargetField');
-  const cargoTargetField = $('cargoTargetField');
-  const targetScoreInput = $('targetScoreInput');
-  const targetCargoInput = $('targetCargoInput');
+  const goalOverlay = $('goalOverlay');
+const closeGoalBtn = $('closeGoalBtn');
+const goalBackBtn = $('goalBackBtn');
+const goalConfirmBtn = $('goalConfirmBtn');
+const goalSelect = $('goalSelect');
+const scoreTargetField = $('scoreTargetField');
+const cargoTargetField = $('cargoTargetField');
+const targetScoreInput = $('targetScoreInput');
+const targetCargoInput = $('targetCargoInput');
+const goalSubtitle = $('goalSubtitle');
+
 
   const hintBtn = $('hintBtn');
   const soundBtn = $('soundBtn');
@@ -112,14 +118,35 @@
   }
 
   function showOverlay(which) {
-    homeOverlay.classList.toggle('show', which === 'home');
-    lobbyOverlay.classList.toggle('show', which === 'lobby');
-    startOverlay.classList.toggle('show', which === 'start');
-    resultOverlay.classList.toggle('show', which === 'result');
-    settingsOverlay.classList.toggle('show', which === 'settings');
-  }
+  homeOverlay.classList.toggle('show', which === 'home');
+  lobbyOverlay.classList.toggle('show', which === 'lobby');
+  startOverlay.classList.toggle('show', which === 'start');
+  resultOverlay.classList.toggle('show', which === 'result');
+  settingsOverlay.classList.toggle('show', which === 'settings');
+  goalOverlay.classList.toggle('show', which === 'goal');   // ✅ add this
+}
 
-  function normalizeCode(s) {
+  function updateGoalFields() {
+  const t = goalSelect.value;
+  scoreTargetField.style.display = (t === 'score-race') ? '' : 'none';
+  cargoTargetField.style.display = (t === 'timed-cargo') ? '' : 'none';
+}
+
+goalSelect.addEventListener('change', updateGoalFields);
+
+let pendingGoalAction = null; // 'practice' | 'create' | 'join'
+let pendingJoinCode = null;
+
+
+function readObjectiveFromGoalUI(durationSec) {
+  const type = goalSelect.value;
+  const dur = parseInt(durationSec, 10) || 90;
+  const targetScore = Math.max(100, parseInt(targetScoreInput.value, 10) || 5000);
+  const targetCargo = Math.max(1, parseInt(targetCargoInput.value, 10) || 5);
+  return { type, durationSec: dur, targetScore, targetCargo };
+}
+
+function normalizeCode(s) {
     return String(s || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
   }
 
@@ -247,6 +274,8 @@
         room = msg.room;
         roomCode = room.code;
         setRoomUI(roomCode, room);
+
+        if (room?.objective?.type) currentObjective = room.objective;
 
         if (room.round?.state === 'lobby') {
           showOverlay('lobby');
@@ -397,7 +426,7 @@
     showOverlay('lobby');
 
     const objective = readObjectiveFromUI(durationSelect.value);
-    sendWS({ type: 'join', code, playerId, playerName, objective });
+    sendWS({ type: 'join', code, playerId, playerName });
    }
 
   async function leaveRoom() {
@@ -660,38 +689,109 @@ settingsOverlay.addEventListener('click', (e) => {
       else showOverlay('home');
     });
 
-    createRoomBtn.addEventListener('click', async () => {
-      try {
-        await createRoom();
-      } catch (err) {
-        alert(err.message || String(err));
-      }
-    });
+    // ---- Goal overlay flow ----
+let pendingGoalAction = null; // 'practice' | 'create' | 'join'
+let pendingJoinCode = null;
 
-    joinRoomBtn.addEventListener('click', async () => {
-      try {
-        await joinRoom();
-      } catch (err) {
-        alert(err.message || String(err));
-      }
-    });
+// keep the goal fields in sync with selection
+goalSelect.addEventListener('change', updateGoalFields);
 
-    practiceBtn.addEventListener('click', () => {
-  showOverlay(null);
-  enterPractice(durationSelect.value);
+// open goal overlay for each entry point
+practiceBtn.addEventListener('click', () => {
+  pendingGoalAction = 'practice';
+  goalSubtitle.textContent = 'Practice has no countdown. Pick your goal and start.';
+  updateGoalFields();
+  showOverlay('goal');
 });
 
-  // Home overlay goal UI affordances (optional)
-    function syncGoalFields() {
-      if (!goalSelect) return;
-      const v = goalSelect.value;
-      if (scoreTargetField) scoreTargetField.style.display = (v === 'score-race') ? '' : 'none';
-      if (cargoTargetField) cargoTargetField.style.display = (v === 'timed-cargo') ? '' : 'none';
+createRoomBtn.addEventListener('click', () => {
+  pendingGoalAction = 'create';
+  goalSubtitle.textContent = 'Multiplayer: room creator sets the goal for both players.';
+  updateGoalFields();
+  showOverlay('goal');
+});
+
+joinRoomBtn.addEventListener('click', () => {
+  pendingGoalAction = 'join';
+  pendingJoinCode = normalizeCode(joinCodeInput.value);
+  if (!pendingJoinCode) { alert('Enter a room code.'); return; }
+  goalSubtitle.textContent = 'Joining: the creator’s goal will be used.';
+  updateGoalFields();
+  showOverlay('goal');
+});
+
+// goal overlay nav
+goalBackBtn.addEventListener('click', () => showOverlay('home'));
+closeGoalBtn.addEventListener('click', () => showOverlay('home'));
+
+// confirm goal selection
+goalConfirmBtn.addEventListener('click', async () => {
+  const obj = readObjectiveFromGoalUI(durationSelect.value);
+  currentObjective = obj;
+
+  // PRACTICE: apply objective + start (no countdown)
+  if (pendingGoalAction === 'practice') {
+    showOverlay(null);
+    enterPractice(durationSelect.value); // enterPractice should use currentObjective internally
+    return;
+  }
+
+  // MULTIPLAYER CREATE: creator sets objective
+  if (pendingGoalAction === 'create') {
+    try {
+      showOverlay('lobby');
+      await createRoomWithObjective(obj);
+    } catch (err) {
+      alert(err.message || String(err));
+      showOverlay('home');
     }
-    if (goalSelect) {
-      goalSelect.addEventListener('change', syncGoalFields);
-      syncGoalFields();
+    return;
+  }
+
+  // MULTIPLAYER JOIN: do NOT send objective
+  if (pendingGoalAction === 'join') {
+    try {
+      showOverlay('lobby');
+      await joinRoomWithCode(pendingJoinCode);
+    } catch (err) {
+      alert(err.message || String(err));
+      showOverlay('home');
     }
+    return;
+  }
+});
+
+
+async function createRoomWithObjective(objective) {
+  connectWS();
+  mode = 'room';
+  syncHintAvailability();
+
+  const durationSec = parseInt(durationSelect.value, 10) || 90;
+  const name = (nameInput.value || '').trim().slice(0, 16) || 'Player';
+  playerName = name;
+  localStorage.setItem('cs_playerName', playerName);
+
+  setConn('Connecting…', 'offline');
+  showOverlay('lobby');
+
+  sendWS({ type: 'create', playerId, playerName, durationSec, objective }); // ✅ creator decides
+}
+
+async function joinRoomWithCode(code) {
+  connectWS();
+  mode = 'room';
+  syncHintAvailability();
+
+  const name = (nameInput.value || '').trim().slice(0, 16) || 'Player';
+  playerName = name;
+  localStorage.setItem('cs_playerName', playerName);
+
+  setConn('Connecting…', 'offline');
+  showOverlay('lobby');
+
+  sendWS({ type: 'join', code, playerId, playerName }); // ✅ DO NOT send objective
+}
 
     joinCodeInput.addEventListener('input', () => {
       joinCodeInput.value = normalizeCode(joinCodeInput.value);
