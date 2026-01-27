@@ -118,12 +118,14 @@ const goalSubtitle = $('goalSubtitle');
   }
 
   function showOverlay(which) {
-  homeOverlay.classList.toggle('show', which === 'home');
-  lobbyOverlay.classList.toggle('show', which === 'lobby');
-  startOverlay.classList.toggle('show', which === 'start');
-  resultOverlay.classList.toggle('show', which === 'result');
-  settingsOverlay.classList.toggle('show', which === 'settings');
-  goalOverlay.classList.toggle('show', which === 'goal');   // ✅ add this
+  const toggle = (el, on) => { if (el) el.classList.toggle('show', !!on); };
+
+  toggle(homeOverlay, which === 'home');
+  toggle(lobbyOverlay, which === 'lobby');
+  toggle(startOverlay, which === 'start');
+  toggle(resultOverlay, which === 'result');
+  toggle(settingsOverlay, which === 'settings');
+  toggle(goalOverlay, which === 'goal'); // ✅ safe even if goalOverlay is missing
 }
 
   function updateGoalFields() {
@@ -131,8 +133,6 @@ const goalSubtitle = $('goalSubtitle');
   scoreTargetField.style.display = (t === 'score-race') ? '' : 'none';
   cargoTargetField.style.display = (t === 'timed-cargo') ? '' : 'none';
 }
-
-goalSelect.addEventListener('change', updateGoalFields);
 
 let pendingGoalAction = null; // 'practice' | 'create' | 'join'
 let pendingJoinCode = null;
@@ -687,6 +687,12 @@ settingsOverlay.addEventListener('click', (e) => {
     leaveBtn.addEventListener('click', () => {
       if (mode === 'room') leaveRoom();
       else showOverlay('home');
+
+      if (goalSelect) {
+  goalSelect.addEventListener('change', updateGoalFields);
+  updateGoalFields(); // keep fields in sync on open
+}
+
     });
 
     // ---- Goal overlay flow ----
