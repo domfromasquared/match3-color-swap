@@ -1371,6 +1371,9 @@ function renderFrame() {
 let CARGO_SPAWN_CHANCE = 0.20;
 let CARGO2_SPAWN_CHANCE = 0.10;
 
+let cargoSpawnChance = 0.20;
+let cargo2SpawnChance = 0.10;
+
 function setCargoSpawnChances({ cargo = 0.20, cargo2 = 0.10 } = {}) {
   CARGO_SPAWN_CHANCE = Math.max(0, Math.min(1, cargo));
   CARGO2_SPAWN_CHANCE = Math.max(0, Math.min(1, cargo2));
@@ -1389,6 +1392,12 @@ function setSoundEnabled(on){
   function onSwapsChange(fn){ onSwaps = typeof fn === 'function' ? fn : ()=>{}; }
   function onComboChange(fn){ onCombo = typeof fn === 'function' ? fn : ()=>{}; }
 
+  function setCargoSpawnChances(opts = {}){
+  const c1 = Number(opts.cargo);
+  const c2 = Number(opts.cargo2);
+  if (!Number.isNaN(c1)) cargoSpawnChance = Math.max(0, Math.min(1, c1));
+  if (!Number.isNaN(c2)) cargo2SpawnChance = Math.max(0, Math.min(1, c2));
+}
   window.ColorSwapGame = {
     init,
     startNewRound,
