@@ -1,366 +1,175 @@
-// server/server.js
-// Serves the static game files and hosts a WebSocket server for 1v1 rooms.
-
-import http from "http";
-import path from "path";
-import express from "express";
-import { WebSocketServer } from "ws";
+// Serves the game and hosts 1v1 rooms over WebSocket. Rooms live in memory.
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import { WebSocketServer } from 'ws';
 
 const PORT = process.env.PORT || 3000;
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-// Serve static files from repo root
 const app = express();
-const rootDir = path.resolve(process.cwd()); // repo root (Render runs from root)
-app.use(express.static(rootDir, { extensions: ["html"] }));
+app.disable('x-powered-by');
+for (const dir of ['assets', 'src', 'vendor']) app.use(`/${dir}`, express.static(path.join(root, dir)));
+for (const [url, file] of [['/', 'index.html'], ['/index.html', 'index.html'], ['/style.css', 'style.css']]) {
+  app.get(url, (_, res) => res.sendFile(path.join(root, file)));
+}
 
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server, path: "/ws" });
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4096 });
 
-// -------------------- In-memory room state --------------------
-// MVP uses memory. Good for early version. If you later want persistence, add Redis.
-const rooms = new Map(); // code -> room object
-const socketToPlayer = new Map(); // ws -> { playerId, code }
+const rooms = new Map(); // code -> room
+const seat = new Map(); // socket -> { code, id }
 
-const CODE_LEN = 6;
-const START_COUNTDOWN_MS = 3000;
-const MIN_DUR = 30;
-const MAX_DUR = 180;
+const COUNTDOWN = 3500;
+const GRACE = 10000; // how long a dropped player may take to come back
+const RACE_LIMIT = 600; // seconds; races have no visible clock but must end eventually
+const OBJECTIVES = ['timed-score', 'score-race', 'timed-cargo'];
 
-function now() { return Date.now(); }
+const int = (n, lo, hi, or) => (Number.isFinite(+n) ? Math.max(lo, Math.min(hi, Math.floor(+n))) : or);
+const cleanCode = (s) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+const cleanName = (s) => String(s ?? '').replace(/[^\p{L}\p{N}\s._-]/gu, '').trim().slice(0, 16) || 'Player';
+const newCode = () => Array.from({ length: 6 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
+const send = (ws, obj) => { if (ws?.readyState === 1) ws.send(JSON.stringify(obj)); };
+const fail = (ws, error, fatal = false) => send(ws, { type: 'error', error, fatal });
 
-function randomCode(len = CODE_LEN) {
-  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let out = "";
-  for (let i = 0; i < len; i++) out += alphabet[Math.floor(Math.random() * alphabet.length)];
-  return out;
-}
-
-function normalizeCode(s) {
-  return String(s || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10);
-}
-
-function sanitizeName(s) {
-  const raw = String(s || "").trim().slice(0, 16);
-  const cleaned = raw.replace(/[^\w\s.-]/g, "").trim();
-  return cleaned || "Player";
-}
-
-function clampInt(n, min, max, fallback) {
-  const x = Number(n);
-  if (!Number.isFinite(x)) return fallback;
-  return Math.max(min, Math.min(max, Math.floor(x)));
-}
-
-function newRoom(code, hostPlayerId, hostName, durationSec) {
-  const t = now();
+function cleanObjective(o) {
   return {
-    code,
-    createdAt: t,
-    updatedAt: t,
-    players: [
-      {
-        id: hostPlayerId,
-        name: hostName,
-        joinedAt: t,
-        lastSeenAt: t,
-        ready: false,
-        score: 0,
-        finalScore: null,
-      }
-    ],
-    round: {
-      index: 1,
-      state: "lobby",          // lobby | running | finished
-      durationSec,
-      startAt: null,
-      endAt: null,
-    },
-    history: [],
-    timers: { finishTimeout: null },
+    type: OBJECTIVES.includes(o?.type) ? o.type : 'timed-score',
+    durationSec: int(o?.durationSec, 30, 180, 90),
+    targetScore: int(o?.targetScore, 500, 100000, 5000),
+    targetCargo: int(o?.targetCargo, 1, 30, 5),
   };
 }
+const player = (id, name, ws) => ({ id, name, ws, ready: false, online: true, score: 0, cargo: 0, final: false, wins: 0, drop: null });
 
-function getRoom(code) {
-  return rooms.get(code) || null;
-}
+const view = (room) => ({
+  code: room.code, objective: room.objective, round: room.round,
+  players: room.players.map(({ ws, drop, ...p }) => p),
+});
+const tell = (room) => { for (const p of room.players) send(p.ws, { type: 'state', room: view(room), serverNow: Date.now() }); };
 
-function setUpdated(room) {
-  room.updatedAt = now();
-}
-
-function broadcastRoom(room) {
-  const payload = JSON.stringify({ type: "state", room: safeRoom(room), serverNow: now() });
-  for (const client of wss.clients) {
-    if (client.readyState !== 1) continue;
-    const info = socketToPlayer.get(client);
-    if (info?.code === room.code) client.send(payload);
-  }
-}
-
-function send(ws, obj) {
-  if (ws.readyState === 1) ws.send(JSON.stringify(obj));
-}
-
-function safeRoom(room) {
-  // Strip timers before sending to clients
-  const { timers, ...rest } = room;
-  return rest;
-}
-
-function leaveRoom(ws) {
-  const info = socketToPlayer.get(ws);
-  if (!info) return;
-
-  const { code, playerId } = info;
-  socketToPlayer.delete(ws);
-
-  const room = getRoom(code);
-  if (!room) return;
-
-  room.players = room.players.filter(p => p.id !== playerId);
-  setUpdated(room);
-
-  // If room empty, clean it up
-  if (room.players.length === 0) {
-    if (room.timers?.finishTimeout) clearTimeout(room.timers.finishTimeout);
-    rooms.delete(code);
-    return;
-  }
-
-  // If someone leaves mid-round, end round and mark finished
-  if (room.round.state === "running") {
-    room.round.state = "finished";
-    setUpdated(room);
-  }
-
-  broadcastRoom(room);
-}
-
-function maybeStartRound(room) {
-  if (room.round.state !== "lobby") return;
-  if (room.players.length !== 2) return;
-  if (!room.players.every(p => p.ready)) return;
-
-  const t = now();
-  const startAt = t + START_COUNTDOWN_MS;
-  const endAt = startAt + room.round.durationSec * 1000;
-
-  // reset per-round values
-  for (const p of room.players) {
-    p.score = 0;
-    p.finalScore = null;
-  }
-
-  room.round.state = "running";
-  room.round.startAt = startAt;
-  room.round.endAt = endAt;
-  setUpdated(room);
-
-  // schedule finish
-  if (room.timers?.finishTimeout) clearTimeout(room.timers.finishTimeout);
-  room.timers.finishTimeout = setTimeout(() => {
-    const r = getRoom(room.code);
-    if (!r) return;
-    if (r.round.state !== "running") return;
-    r.round.state = "finished";
-    setUpdated(r);
-    broadcastRoom(r);
-  }, Math.max(0, endAt - now() + 20));
-
-  broadcastRoom(room);
-}
-
-function finalizeIfBoth(room) {
-  if (room.players.length !== 2) return;
-
+function finish(room, reason, winnerId) {
+  if (room.round.state !== 'running') return;
+  clearTimeout(room.timer);
   const [a, b] = room.players;
-  if (a.finalScore == null || b.finalScore == null) return;
-  if (!room.round.startAt || !room.round.endAt) return;
-
-  let winnerId = "tie";
-  if (a.finalScore > b.finalScore) winnerId = a.id;
-  if (b.finalScore > a.finalScore) winnerId = b.id;
-
-  room.history.push({
-    round: room.round.index,
-    startAt: room.round.startAt,
-    endAt: room.round.endAt,
-    scores: { [a.id]: a.finalScore, [b.id]: b.finalScore },
-    winnerId,
-  });
-
-  // reset readiness for next lobby
-  for (const p of room.players) p.ready = false;
-
-  setUpdated(room);
+  const by = room.objective.type === 'timed-cargo' ? (p) => p.cargo * 1e7 + p.score : (p) => p.score;
+  const winner = winnerId ?? (!b ? a.id : by(a) === by(b) ? null : by(a) > by(b) ? a.id : b.id);
+  room.round = { ...room.round, state: 'finished', winner, reason };
+  for (const p of room.players) { p.ready = false; if (p.id === winner) p.wins++; }
+  tell(room);
 }
 
-// -------------------- WebSocket handling --------------------
-wss.on("connection", (ws) => {
-  send(ws, { type: "hello", serverNow: now() });
+function start(room) {
+  if (room.round.state === 'running' || room.players.length !== 2 || !room.players.every((p) => p.ready && p.online)) return;
+  const startAt = Date.now() + COUNTDOWN;
+  const timed = room.objective.type === 'timed-score';
+  const endAt = startAt + (timed ? room.objective.durationSec : RACE_LIMIT) * 1000;
+  for (const p of room.players) Object.assign(p, { score: 0, cargo: 0, final: false });
+  room.round = { index: room.round.index + 1, state: 'running', startAt, endAt, seed: Math.floor(Math.random() * 2 ** 32), winner: null, reason: null };
+  clearTimeout(room.timer);
+  // Clients report their final score at the bell; allow a moment for both to arrive.
+  room.timer = setTimeout(() => finish(room, 'time'), endAt - Date.now() + 2500);
+  tell(room);
+}
 
-  ws.on("message", (raw) => {
-    let msg;
-    try { msg = JSON.parse(String(raw || "")); }
-    catch { return send(ws, { type: "error", error: "Bad JSON" }); }
+function remove(room, id) {
+  const p = room.players.find((q) => q.id === id);
+  if (!p) return;
+  clearTimeout(p.drop);
+  if (p.ws) seat.delete(p.ws);
+  room.players = room.players.filter((q) => q !== p);
+  if (!room.players.length) { clearTimeout(room.timer); rooms.delete(room.code); return; }
+  if (room.round.state === 'running') finish(room, 'left', room.players[0].id);
+  else tell(room);
+}
 
-    const type = msg?.type;
+function sit(ws, room, id, name) {
+  const old = seat.get(ws);
+  if (old && old.code !== room.code) { const r = rooms.get(old.code); if (r) remove(r, old.id); }
+  let p = room.players.find((q) => q.id === id);
+  if (p) {
+    clearTimeout(p.drop);
+    if (p.ws && p.ws !== ws) seat.delete(p.ws);
+    Object.assign(p, { ws, name, online: true });
+  } else {
+    if (room.players.length >= 2) return fail(ws, 'That room is full.', true);
+    p = player(id, name, ws);
+    room.players.push(p);
+  }
+  seat.set(ws, { code: room.code, id });
+  send(ws, { type: 'joined', room: view(room), serverNow: Date.now() });
+  tell(room);
+}
 
-    // Common fields
-    const playerId = String(msg?.playerId || "").trim();
-    const playerName = sanitizeName(msg?.playerName);
+wss.on('connection', (ws) => {
+  ws.alive = true;
+  let budget = 60;
+  const refill = setInterval(() => { budget = Math.min(60, budget + 30); }, 1000);
+  ws.on('pong', () => { ws.alive = true; });
+  send(ws, { type: 'hello', serverNow: Date.now() });
 
-    if (!playerId) return send(ws, { type: "error", error: "Missing playerId" });
+  ws.on('message', (raw) => {
+    if (--budget < 0) return;
+    let m;
+    try { m = JSON.parse(String(raw)); } catch { return fail(ws, 'Bad message.'); }
+    if (!m || typeof m !== 'object') return fail(ws, 'Bad message.');
 
-    if (type === "create") {
-      const durationSec = clampInt(msg?.durationSec, MIN_DUR, MAX_DUR, 90);
-
-      // unique code
-      let code = "";
-      for (let i = 0; i < 20; i++) {
-        const c = randomCode(CODE_LEN);
-        if (!rooms.has(c)) { code = c; break; }
+    if (m.type === 'create' || m.type === 'join') {
+      const id = String(m.playerId ?? '').slice(0, 64), name = cleanName(m.playerName);
+      if (!id) return fail(ws, 'Missing player id.');
+      if (m.type === 'join') {
+        const room = rooms.get(cleanCode(m.code));
+        return room ? sit(ws, room, id, name) : fail(ws, 'No room with that code.', true);
       }
-      if (!code) return send(ws, { type: "error", error: "Could not create room. Try again." });
-
-      const room = newRoom(code, playerId, playerName, durationSec);
+      let code; do code = newCode(); while (rooms.has(code));
+      const room = { code, objective: cleanObjective(m.objective), players: [], round: { index: 0, state: 'lobby' }, timer: null };
       rooms.set(code, room);
-      socketToPlayer.set(ws, { code, playerId });
-
-      send(ws, { type: "created", room: safeRoom(room), serverNow: now() });
-      broadcastRoom(room);
-      return;
+      return sit(ws, room, id, name);
     }
 
-    if (type === "join") {
-      const code = normalizeCode(msg?.code);
-      if (!code) return send(ws, { type: "error", error: "Missing code" });
+    const s = seat.get(ws), room = s && rooms.get(s.code);
+    if (!room) return fail(ws, 'You are not in a room.', true);
+    const me = room.players.find((p) => p.id === s.id), other = room.players.find((p) => p.id !== s.id);
+    const live = room.round.state === 'running' && Date.now() >= room.round.startAt;
 
-      const room = getRoom(code);
-      if (!room) return send(ws, { type: "error", error: "Room not found" });
-
-      // If already in room, update name
-      const existing = room.players.find(p => p.id === playerId);
-      if (existing) {
-        existing.name = playerName;
-        existing.lastSeenAt = now();
-        setUpdated(room);
-        socketToPlayer.set(ws, { code, playerId });
-        send(ws, { type: "joined", room: safeRoom(room), serverNow: now() });
-        broadcastRoom(room);
-        return;
+    if (m.type === 'leave') return remove(room, me.id);
+    if (m.type === 'ready') { me.ready = !!m.ready; tell(room); return start(room); }
+    if (m.type === 'score' || m.type === 'final') {
+      if (!live || me.final || m.round !== room.round.index) return;
+      me.score = int(m.score, 0, 1e7, me.score);
+      me.cargo = int(m.cargo, 0, 999, me.cargo);
+      const board = typeof m.board === 'string' && /^[0-5A-Fpc-]{64}$/.test(m.board) ? m.board : null;
+      send(other?.ws, { type: 'rival', score: me.score, cargo: me.cargo, board });
+      const o = room.objective;
+      if (o.type === 'score-race' && me.score >= o.targetScore) return finish(room, 'target', me.id);
+      if (o.type === 'timed-cargo' && me.cargo >= o.targetCargo) return finish(room, 'target', me.id);
+      if (m.type === 'final' && Date.now() >= room.round.endAt - 400) {
+        me.final = true;
+        if (room.players.every((p) => p.final)) finish(room, 'time');
       }
-
-      if (room.players.length >= 2) return send(ws, { type: "error", error: "Room is full" });
-
-      room.players.push({
-        id: playerId,
-        name: playerName,
-        joinedAt: now(),
-        lastSeenAt: now(),
-        ready: false,
-        score: 0,
-        finalScore: null,
-      });
-
-      setUpdated(room);
-      socketToPlayer.set(ws, { code, playerId });
-
-      send(ws, { type: "joined", room: safeRoom(room), serverNow: now() });
-      broadcastRoom(room);
       return;
     }
-
-    // Remaining actions require room membership
-    const info = socketToPlayer.get(ws);
-    const code = normalizeCode(msg?.code || info?.code);
-    if (!code) return send(ws, { type: "error", error: "No room code" });
-
-    const room = getRoom(code);
-    if (!room) return send(ws, { type: "error", error: "Room not found" });
-
-    // Ensure ws is associated with this room
-    socketToPlayer.set(ws, { code, playerId });
-
-    const me = room.players.find(p => p.id === playerId);
-    if (!me) return send(ws, { type: "error", error: "You are not in this room" });
-
-    me.lastSeenAt = now();
-
-    if (type === "ready") {
-      me.ready = !!msg?.ready;
-      setUpdated(room);
-      maybeStartRound(room);
-      broadcastRoom(room);
-      return;
+    if (m.type === 'attack') {
+      if (!live || Date.now() - (me.lastAttack || 0) < 2500) return;
+      me.lastAttack = Date.now();
+      return send(other?.ws, { type: 'attack', n: 5 });
     }
-
-    if (type === "score") {
-      // only while running and before endAt
-      if (room.round.state !== "running") return;
-      if (room.round.endAt && now() >= room.round.endAt) {
-        room.round.state = "finished";
-        setUpdated(room);
-        broadcastRoom(room);
-        return;
-      }
-      const sc = Number(msg?.score);
-      if (!Number.isFinite(sc) || sc < 0) return;
-      me.score = Math.floor(sc);
-      setUpdated(room);
-      broadcastRoom(room);
-      return;
-    }
-
-    if (type === "final") {
-      const sc = Number(msg?.finalScore);
-      if (!Number.isFinite(sc) || sc < 0) return;
-
-      // if time is over, mark finished
-      if (room.round.state === "running" && room.round.endAt && now() >= room.round.endAt) {
-        room.round.state = "finished";
-      }
-      if (room.round.state !== "finished") return send(ws, { type: "error", error: "Round not finished yet" });
-
-      me.finalScore = Math.floor(sc);
-      me.score = me.finalScore;
-      setUpdated(room);
-      finalizeIfBoth(room);
-      broadcastRoom(room);
-      return;
-    }
-
-    if (type === "rematch") {
-      if (room.round.state === "running") return send(ws, { type: "error", error: "Round is still running" });
-
-      room.round.index += 1;
-      room.round.state = "lobby";
-      room.round.startAt = null;
-      room.round.endAt = null;
-
-      for (const p of room.players) {
-        p.ready = false;
-        p.score = 0;
-        p.finalScore = null;
-        p.lastSeenAt = now();
-      }
-
-      setUpdated(room);
-      broadcastRoom(room);
-      return;
-    }
-
-    if (type === "ping") {
-      return send(ws, { type: "pong", serverNow: now() });
-    }
-
-    send(ws, { type: "error", error: "Unknown message type" });
   });
 
-  ws.on("close", () => leaveRoom(ws));
-  ws.on("error", () => leaveRoom(ws));
+  ws.on('close', () => {
+    clearInterval(refill);
+    const s = seat.get(ws), room = s && rooms.get(s.code);
+    seat.delete(ws);
+    const p = room?.players.find((q) => q.id === s.id);
+    if (!p || p.ws !== ws) return;
+    p.online = false; p.ws = null; p.ready = false;
+    p.drop = setTimeout(() => remove(room, p.id), GRACE);
+    tell(room);
+  });
+  ws.on('error', () => ws.close());
 });
 
-server.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
-});
+setInterval(() => { for (const ws of wss.clients) { if (!ws.alive) ws.terminate(); else { ws.alive = false; ws.ping(); } } }, 20000).unref();
+
+server.listen(PORT, () => console.log(`Color Swap Duel is running at http://localhost:${PORT}`));
