@@ -45,4 +45,6 @@ npm test
 
 ## Hosting
 
+The live game runs at https://match3-color-swap.onrender.com. Copies on Vercel and GitHub Pages only serve files, so `src/net.js` points their online play at that server. If it moves, change the address there.
+
 Any Node host that supports WebSockets works; the start command is `npm start`. Rooms are held in memory, so run a single instance. Scores in online play are reported by each player's browser, which is fine between friends but not cheat-proof.

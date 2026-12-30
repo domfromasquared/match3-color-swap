@@ -43,6 +43,7 @@ function go(name, html) {
 const back = (to = 'title') => `<button class="tool back" data-go="${to}" aria-label="Back">${ICON.left}</button>`;
 
 function title() {
+  if (!net.room) net.leave(true); // backing out while still connecting
   const n = save.unlocked(), d = save.get();
   go('title', `<section class="title">
     <div class="lead">
@@ -107,8 +108,9 @@ function solo() {
     <button class="btn main" data-do="startSolo">Start run</button></section>`);
 }
 function online(err = '') {
+  net.wake();
   go('setup', `<section class="setup">${back()}<h2>Play a friend</h2>
-    <p class="err" role="alert">${esc(err)}</p>
+    <p class="err" role="alert">${esc(err)}</p><p class="hintline" id="wait" role="status"></p>
     <label>Your name<input id="name" maxlength="16" autocomplete="nickname" value="${esc(save.name)}" placeholder="Player"></label>
     <div class="two"><form id="joinform"><h3>Have a code?</h3><div class="join"><input id="code" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="K7P3Q9" aria-label="Room code"><button class="btn" type="submit">Join room</button></div></form>
     <div>${rules('duel')}<button class="btn main" data-do="create">Create room</button></div></div></section>`);
@@ -267,6 +269,7 @@ net.on('room', (room, type) => {
 net.on('rival', (m) => hud.rival(m.score, m.cargo, m.board));
 net.on('attack', (m) => session?.frosted(m.n));
 net.on('drop', () => { if (screen === 'play') hud.banner('Reconnecting'); else if (screen === 'lobby') { const h = $('.hintline', ui); if (h) h.textContent = 'Connection lost. Reconnecting…'; } });
+net.on('waking', () => { const w = $('#wait', ui); if (w) w.textContent = 'Waking the game server. This can take up to a minute.'; });
 net.on('error', (msg, fatal) => { if (fatal) online(msg); else say(msg); });
 
 const ACT = {
